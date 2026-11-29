@@ -38,6 +38,8 @@ export class ComponentZoomModal extends Modal {
 	private labelEl: HTMLElement | null = null;
 	private positionEl: HTMLElement | null = null;
 	private index = 0;
+	/** onOpen 前 `--layer-popover` 的内联值；"" 表示原本无内联值，onClose 需 removeProperty。 */
+	private prevLayerPopover: string | null = null;
 
 	constructor(
 		app: App,
@@ -56,6 +58,10 @@ export class ComponentZoomModal extends Modal {
 
 		applyModalShell(this, { kind: "component-zoom", startFullscreen: true });
 		this.lifecycle.load();
+
+		// 放大态 Modal 的 z=50 会盖住核心挂到 body 的 hover-popover（z=30）；存续期抬到 60。
+		this.prevLayerPopover = document.body.style.getPropertyValue("--layer-popover");
+		document.body.style.setProperty("--layer-popover", "60");
 
 		// 序号要和标题同排，但 applyModalShell 已把工具塞进 titleEl，先摘下再重排。
 		const tools = this.titleEl.querySelector<HTMLElement>(TOOLS_SELECTOR);
@@ -94,6 +100,15 @@ export class ComponentZoomModal extends Modal {
 		if (popover) {
 			parent.hoverPopover = null;
 			popover.unload();
+		}
+		// 先回收 popover（上方 P2-2），再恢复层级，顺序不可反。
+		if (this.prevLayerPopover !== null) {
+			if (this.prevLayerPopover === "") {
+				document.body.style.removeProperty("--layer-popover");
+			} else {
+				document.body.style.setProperty("--layer-popover", this.prevLayerPopover);
+			}
+			this.prevLayerPopover = null;
 		}
 		this.stageEl = null;
 		this.labelEl = null;
