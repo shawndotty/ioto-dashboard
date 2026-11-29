@@ -16,6 +16,7 @@ import {
 	timelineTypeFilterActive,
 	timelineTypeFilterEnabled,
 } from "../ui/timeline-type-filter";
+import { bindLinkHover } from "../link-hover";
 
 export type TimelineCardSort = "created" | "modified" | "title";
 
@@ -270,6 +271,7 @@ export const timelineComponent: ComponentDefinition = {
 
 			for (const ref of refs.slice(0, maxPerDay)) {
 				const cardEl = cardsEl.createDiv({ cls: "ioto-timeline-card" });
+				if (ref.path) bindLinkHover(cardEl, ref.path, ref.path, ctx);
 				cardEl.setAttr("data-io-type", ref.ioType ?? "Unknown");
 				cardEl.createDiv({ cls: "ioto-timeline-card-title", text: ref.label });
 				cardEl.addEventListener("click", (event) => {
