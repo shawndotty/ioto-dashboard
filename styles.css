@@ -6571,6 +6571,27 @@ body.is-mobile .ioto-pages-handle {
     margin-block-end: auto;
 }
 
+/* 放大态：三类末尾挂隐藏空态节点的列表，归零首尾 auto 外边距，
+   避免末元素 display:none 使居中失衡、把列表整体压到底部。 */
+.ioto-dashboard-modal--component-zoom
+    .ioto-dashboard-zoom__stage
+    > .ioto-dashboard-card[data-component-type="note-list"]:not(.is-container):not([data-component-type="base"])
+    > .ioto-dashboard-card-body
+    > :is(:first-child, :last-child),
+.ioto-dashboard-modal--component-zoom
+    .ioto-dashboard-zoom__stage
+    > .ioto-dashboard-card[data-component-type="task-list"]:not(.is-container):not([data-component-type="base"])
+    > .ioto-dashboard-card-body
+    > :is(:first-child, :last-child),
+.ioto-dashboard-modal--component-zoom
+    .ioto-dashboard-zoom__stage
+    > .ioto-dashboard-card[data-component-type="project-progress"]:not(.is-container):not([data-component-type="base"])
+    > .ioto-dashboard-card-body
+    > :is(:first-child, :last-child) {
+    margin-block-start: 0;
+    margin-block-end: 0;
+}
+
 /* ---- 放大态：宽度按组件类型分档，未列出的类型沿用 1440px 居中柱 ---- */
 
 /* 长文收成可读柱 */
