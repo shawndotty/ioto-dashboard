@@ -6,6 +6,7 @@ import {
 	type PresentationSpec,
 } from "../dataset/presentation";
 import type { DatasetColumn, DatasetRow } from "../dataset/types";
+import { bindLinkHover } from "../link-hover";
 import type { ComponentDefinition } from "../registry";
 import type { DashboardComponentConfig } from "../types";
 import {
@@ -264,12 +265,13 @@ export const taskListComponent: ComponentDefinition = {
 						href: notePath,
 						title: notePath,
 					});
-					link.addEventListener("click", (event) => {
-						event.preventDefault();
-						if (ctx.editMode) return;
-						event.stopPropagation();
-						ctx.openFile(notePath);
-					});
+				link.addEventListener("click", (event) => {
+					event.preventDefault();
+					if (ctx.editMode) return;
+					event.stopPropagation();
+					ctx.openFile(notePath);
+				});
+				bindLinkHover(link, notePath, path ?? "", ctx);
 				}
 				const project = projectCell?.text ?? "";
 				if (project.length > 0) {

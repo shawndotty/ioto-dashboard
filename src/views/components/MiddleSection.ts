@@ -681,7 +681,7 @@ export class MiddleSection extends Component {
 			const label = this.displayNameOf?.(file.path, file.frontmatter) ?? file.basename;
 			item.createEl("h6", { text: label, attr: { title: file.basename } });
 
-			item.addEventListener("mouseenter", (e) => {
+			item.addEventListener("mouseover", (e) => {
 				this.app.workspace.trigger("hover-link", {
 					event: e,
 					source: DASHBOARD_VIEW_TYPE,
@@ -810,7 +810,7 @@ export class MiddleSection extends Component {
 				const internalLinks =
 					textSpan.querySelectorAll("a.internal-link");
 				internalLinks.forEach((link) => {
-					link.addEventListener("mouseenter", (e) => {
+					link.addEventListener("mouseover", (e) => {
 						this.app.workspace.trigger("hover-link", {
 							event: e,
 							source: DASHBOARD_VIEW_TYPE,

@@ -2563,13 +2563,22 @@ export class CustomDashboardView extends ItemView {
 			revealInExplorer: (path) => void this.revealInExplorer(path),
 			openLink: (path, line, newTab) =>
 				void this.openVaultTarget(path, line, newTab),
+			hoverLink: (event, targetEl, linktext, sourcePath) =>
+				this.app.workspace.trigger("hover-link", {
+					event,
+					source: CUSTOM_DASHBOARD_VIEW_TYPE,
+					hoverParent: this,
+					targetEl,
+					linktext,
+					sourcePath,
+				}),
 			executeCommand: (id) => this.app.commands.executeCommandById(id),
 			openPage: (pageId) => this.openPageById(pageId),
 			describeTarget: (picker, value) => this.describeTarget(picker, value),
 			openChartBucket: (payload) => this.openChartBucket(payload),
 			renderMarkdown: (el, path) => this.renderMarkdown(el, path),
 			renderInlineMarkdown: (el, markdown, sourcePath) =>
-				MarkdownRenderer.render(this.app, markdown, el, sourcePath, this),
+				this.renderInlineMarkdown(el, markdown, sourcePath),
 			renderMarkdownFragment: (el, markdown) =>
 				this.renderMarkdownFragment(el, markdown),
 			patchComponent: (patch) => void this.updateComponent(config.id, patch),
@@ -2889,6 +2898,7 @@ export class CustomDashboardView extends ItemView {
 		if (items.length === 0) return;
 		const modal = new ComponentZoomModal(this.app, {
 			items,
+			hoverParent: this,
 			startIndex: Math.max(
 				0,
 				items.findIndex((item) => item.config.id === startId),
@@ -5440,6 +5450,16 @@ export class CustomDashboardView extends ItemView {
 		await MarkdownRenderer.render(this.app, content, el, file.path, this);
 	}
 
+	/** Renders inline task Markdown and wires its links/hover previews. */
+	private async renderInlineMarkdown(
+		el: HTMLElement,
+		markdown: string,
+		sourcePath: string,
+	): Promise<void> {
+		await MarkdownRenderer.render(this.app, markdown, el, sourcePath, this);
+		this.delegateMarkdownLinks(el, sourcePath);
+	}
+
 	/**
 	 * Renders free-form Markdown at vault root; the container keeps a single
 	 * delegated listener so links rendered asynchronously are still handled.
@@ -5603,7 +5623,7 @@ export class CustomDashboardView extends ItemView {
 		}
 	}
 
-	private delegateMarkdownLinks(el: HTMLElement): void {
+	private delegateMarkdownLinks(el: HTMLElement, sourcePath = ""): void {
 		if (el.dataset.linksBound === "1") return;
 		el.dataset.linksBound = "1";
 		el.addEventListener("click", (event) => {
@@ -5635,10 +5655,10 @@ export class CustomDashboardView extends ItemView {
 			this.app.workspace.trigger("hover-link", {
 				event,
 				source: CUSTOM_DASHBOARD_VIEW_TYPE,
-				hoverParent: el,
+				hoverParent: this,
 				targetEl: anchor,
 				linktext: href,
-				sourcePath: "",
+				sourcePath,
 			});
 		});
 	}

@@ -220,6 +220,13 @@ export interface ComponentRenderContext {
 	revealInExplorer(path: string): void;
 	/** 按 Vault 实际节点类型分流：文件→新标签、文件夹→内容弹窗、缺失→Notice。 */
 	openLink?(path: string, line: number | undefined, newTab: boolean): void;
+	/** 给手写 internal-link 挂核心笔记悬停预览；source/hoverParent 由宿主决定。 */
+	hoverLink?(
+		event: MouseEvent,
+		targetEl: HTMLElement,
+		linktext: string,
+		sourcePath: string,
+	): void;
 	/** 执行一条已注册命令；返回 false 表示当前上下文不可执行。 */
 	executeCommand?(id: string): boolean;
 	/** 跳转到指定页面（同库切页 / 跨库激活），缺失时由宿主提示。 */

@@ -7,6 +7,7 @@ import {
 	moment,
 } from "obsidian";
 import { t } from "../lang/helpers";
+import { CUSTOM_DASHBOARD_VIEW_TYPE } from "../models/constants";
 import {
 	displayRatio,
 	percentText,
@@ -236,6 +237,16 @@ export class ProjectTasksModal extends Modal {
 					0,
 					event.metaKey || event.ctrlKey,
 				);
+			});
+			link.addEventListener("mouseover", (event) => {
+				this.app.workspace.trigger("hover-link", {
+					event,
+					source: CUSTOM_DASHBOARD_VIEW_TYPE,
+					hoverParent: this, // Modal 实例，生命周期到 onClose
+					targetEl: link,
+					linktext: note.path,
+					sourcePath: note.path,
+				});
 			});
 			header
 				.createSpan({

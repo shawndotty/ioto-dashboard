@@ -12,6 +12,7 @@ import {
 	type ScheduleRow,
 	type ScheduleRowOutcome,
 } from "../../../services/ai-schedule-project";
+import { bindLinkHover } from "../../link-hover";
 import type {
 	ComponentDefinition,
 	ComponentRenderContext,
@@ -83,6 +84,7 @@ function renderRow(list: HTMLElement, row: ScheduleRow, ctx: ComponentRenderCont
 		event.preventDefault();
 		ctx.openLink?.(row.path, undefined, false);
 	});
+	bindLinkHover(title, row.path, row.path, ctx);
 	if (row.agent) {
 		head.createSpan({ cls: "ioto-ai-badge ioto-ai-schedule-agent", text: row.agent });
 	}

@@ -1,4 +1,4 @@
-import { App, Component, Modal } from "obsidian";
+import { App, Component, Modal, type HoverPopover } from "obsidian";
 import { t } from "../lang/helpers";
 import type { DashboardComponentConfig } from "../dashboard/types";
 import { applyModalShell } from "./modal-shell";
@@ -14,6 +14,8 @@ export interface ComponentZoomOptions {
 	startIndex: number;
 	/** 渲染管线仍归视图所有：把一张卡片渲染进放大舞台。 */
 	renderItem(host: HTMLElement, config: DashboardComponentConfig): void;
+	/** 卡片内 hover 预览的宿主（视图实例）；关闭时清理其残留预览。 */
+	hoverParent?: Component & { hoverPopover?: HoverPopover | null };
 }
 
 const NAV_STEP: Record<string, -1 | 1> = {
@@ -86,6 +88,13 @@ export class ComponentZoomModal extends Modal {
 
 	onClose(): void {
 		this.lifecycle.unload();
+		// 卡片的 hover 预览以视图为 hoverParent；弹窗关闭后目标 DOM 已销毁，主动回收。
+		const parent = this.options.hoverParent;
+		const popover = parent?.hoverPopover;
+		if (popover) {
+			parent.hoverPopover = null;
+			popover.unload();
+		}
 		this.stageEl = null;
 		this.labelEl = null;
 		this.positionEl = null;

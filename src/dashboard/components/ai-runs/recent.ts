@@ -12,6 +12,7 @@ import {
 	splitWikilinks,
 	toRecentRuns,
 } from "../../../services/ai-runs-source";
+import { bindLinkHover } from "../../link-hover";
 import type {
 	ComponentDefinition,
 	ComponentRenderContext,
@@ -55,6 +56,7 @@ function appendFragments(
 			event.preventDefault();
 			ctx.openLink?.(path, undefined, false);
 		});
+		bindLinkHover(link, path, path, ctx);
 	}
 }
 

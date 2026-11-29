@@ -7,6 +7,7 @@ import {
 	type PresentationSpec,
 } from "../dataset/presentation";
 import type { DatasetColumn, DatasetRow } from "../dataset/types";
+import { bindLinkHover } from "../link-hover";
 import type { ComponentDefinition } from "../registry";
 import type { DashboardComponentConfig } from "../types";
 import {
@@ -250,6 +251,7 @@ export const noteListComponent: ComponentDefinition = {
 					event.stopPropagation();
 					ctx.openFile(path);
 				});
+				bindLinkHover(title, path, path, ctx);
 				const metaEl = itemEl.createDiv({ cls: "ioto-note-list-meta" });
 				const ioType = row.cells.ioType?.text ?? "";
 				if (ioType.length > 0) {

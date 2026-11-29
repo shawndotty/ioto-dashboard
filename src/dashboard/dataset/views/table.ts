@@ -6,6 +6,7 @@ import {
 	renderPager,
 	type PagerControls,
 } from "../../ui/pager";
+import type { ComponentRenderContext } from "../../registry";
 import type { Dataset, DatasetCell, DatasetRow } from "../types";
 import {
 	groupTableRows,
@@ -65,6 +66,8 @@ export interface TableOptions {
 	onStateChange?(patch: TableViewState & { pageSize?: number }): void;
 	/** 任意带 path 的单元格点击；line 有值表示任务定位。 */
 	openLink?(path: string, line: number | undefined, newTab: boolean): void;
+	/** 手写 internal-link 的悬停预览；由宿主决定是否触发。 */
+	hoverLink?: ComponentRenderContext["hoverLink"];
 	openFolder?(path: string): void;
 	revealInExplorer?(path: string): void;
 }
@@ -390,13 +393,16 @@ export function renderTable(
 							event.stopPropagation();
 							options.openLink?.(link.path, link.line, true);
 						});
-						// 中键不会触发 click，单独拦截以免走原生 href
-						anchor.addEventListener("auxclick", (event) => {
-							if (event.button !== 1) return;
-							event.preventDefault();
-							event.stopPropagation();
-							options.openLink?.(link.path, link.line, true);
-						});
+					// 中键不会触发 click，单独拦截以免走原生 href
+					anchor.addEventListener("auxclick", (event) => {
+						if (event.button !== 1) return;
+						event.preventDefault();
+						event.stopPropagation();
+						options.openLink?.(link.path, link.line, true);
+					});
+					anchor.addEventListener("mouseover", (event) =>
+						options.hoverLink?.(event, anchor, link.path, row.id),
+					);
 					} else {
 						td.setText(cell?.text ?? "");
 					}
