@@ -2430,7 +2430,10 @@ export class CustomDashboardView extends ItemView {
 			this.renderDragHandle(header, grid, card, config);
 		}
 		if (hideTitle) {
-			card.setAttr("aria-label", this.titleOf(config, definition));
+			// 预览态不设 aria-label：Obsidian 会据此在卡片下方居中弹出只含组件名的 Tooltip。
+			if (this.editMode) {
+				card.setAttr("aria-label", this.titleOf(config, definition));
+			}
 		} else if (this.editMode && bare) {
 			// 裸表面编辑态不渲染标题，避免回流位移；可访问名落到卡片上。
 			card.setAttr("aria-label", this.titleOf(config, definition));

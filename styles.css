@@ -1109,10 +1109,6 @@
     font-variant-numeric: tabular-nums;
 }
 
-.modal-container:has(.ioto-dashboard-modal) {
-    z-index: 99;
-}
-
 /* Project tasks modal (outside the dashboard view container) */
 .modal.ioto-dashboard-modal.ioto-dashboard-modal--project-tasks:not(.is-fullscreen) {
     width: min(560px, 92vw);
@@ -2002,6 +1998,13 @@
     gap: 4px;
     margin-inline-start: auto;
     flex: 0 0 auto;
+}
+
+/* 放大态只抬 hover 预览：核心 popover 默认 30 < 弹窗 50。
+   不能整体抬 --layer-popover —— Windows/Linux 隐藏标题栏的 .titlebar
+   直接引用该变量，抬到 60 会让窗口按钮压住弹窗右上关闭按钮。 */
+body:has(.ioto-dashboard-modal--component-zoom) .hover-popover {
+    z-index: calc(var(--layer-modal) + 1);
 }
 
 /* 关闭按钮入行后只覆盖核心的 absolute；尺寸/底色/hover 仍吃核心。
@@ -5121,7 +5124,7 @@ button.ioto-heatmap-cell:hover {
     flex: 1 1 auto;
     width: 100%;
     min-height: 0;
-    padding: 0;
+    padding: 12px 24px;
     border: none;
     box-shadow: none;
     background: transparent;
