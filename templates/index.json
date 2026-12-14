@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-11-27T12:25:00.887Z",
+  "generatedAt": "2026-12-14T02:51:58.130Z",
   "templates": [
     {
       "key": "ai-metrics",
@@ -467,6 +467,676 @@
               }
             }
           ],
+          "customFilters": []
+        },
+        "warnings": []
+      }
+    },
+    {
+      "key": "ioto-hotkeys",
+      "meta": {
+        "name": "IOTO命令",
+        "subtitle": "My Dashboard",
+        "description": "IOTO命令速查",
+        "kind": "ioto-dashboard-page",
+        "supported": true
+      },
+      "bundle": {
+        "kind": "ioto-dashboard-page",
+        "formatVersion": 1,
+        "pluginVersion": "2.8.7",
+        "storeSchemaVersion": 7,
+        "exportedAt": "2026-12-14T02:43:27.455Z",
+        "source": {
+          "dashboardName": "My Dashboard",
+          "pageNames": [
+            "IOTO命令"
+          ],
+          "roots": {
+            "inputFolder": "1-输入",
+            "outputFolder": "2-输出",
+            "taskFolder": "3-任务",
+            "outcomeFolder": "4-成果"
+          },
+          "description": "IOTO命令速查"
+        },
+        "payload": {
+          "pages": [
+            {
+              "id": "page:1797162748790",
+              "name": "IOTO命令",
+              "components": [
+                {
+                  "id": "component:179716290001",
+                  "type": "markdown",
+                  "queryId": "",
+                  "options": {
+                    "markdown": "## IOTO 命令速查\n\n这里按用途分组列出 **IOTO Framework Settings** 插件提供的全部命令，点按钮即执行，不必再翻命令面板。\n\n> 少数命令依赖「当前笔记」或「当前行」，例如插入出链、编辑条目控制、设置定时任务；在仪表盘上直接点会提示无法执行，先打开目标笔记再点即可。",
+                    "hideTitle": true,
+                    "surface": "flat",
+                    "textAlign": "left"
+                  },
+                  "w": 12,
+                  "h": 3
+                },
+                {
+                  "id": "component:179716290002",
+                  "type": "markdown",
+                  "queryId": "",
+                  "options": {
+                    "markdown": "### 一、框架初始化与安装\n\n首次使用 IOTO 或换库重建时按顺序执行。带 ⭐ 的「初始化IOTO框架」会一次性建好目录、默认项目、Templater 路径与快捷键；其余命令用于单独补齐某一项。",
+                    "hideTitle": true,
+                    "surface": "flat",
+                    "textAlign": "left"
+                  },
+                  "w": 12,
+                  "h": 2
+                },
+                {
+                  "id": "component:179716290003",
+                  "type": "button",
+                  "queryId": "",
+                  "options": {
+                    "label": "初始化IOTO框架 ⭐",
+                    "actionType": "command",
+                    "url": "",
+                    "hideTitle": true,
+                    "variant": "primary",
+                    "openInNewTab": true,
+                    "surface": "flat",
+                    "commandId": "ioto-settings:ioto-init-setup",
+                    "textColor": "#ffffff"
+                  },
+                  "w": 3,
+                  "h": 1
+                },
+                {
+                  "id": "component:179716290004",
+                  "type": "button",
+                  "queryId": "",
+                  "options": {
+                    "label": "创建IOTO文件夹",
+                    "actionType": "command",
+                    "url": "",
+                    "hideTitle": true,
+                    "variant": "default",
+                    "openInNewTab": true,
+                    "surface": "flat",
+                    "commandId": "ioto-settings:ioto-create-ioto-folders"
+                  },
+                  "w": 3,
+                  "h": 1
+                },
+                {
+                  "id": "component:179716290005",
+                  "type": "button",
+                  "queryId": "",
+                  "options": {
+                    "label": "创建输入子文件夹",
+                    "actionType": "command",
+                    "url": "",
+                    "hideTitle": true,
+                    "variant": "default",
+                    "openInNewTab": true,
+                    "surface": "flat",
+                    "commandId": "ioto-settings:ioto-create-default-input-sub-folders"
+                  },
+                  "w": 3,
+                  "h": 1
+                },
+                {
+                  "id": "component:179716290006",
+                  "type": "button",
+                  "queryId": "",
+                  "options": {
+                    "label": "创建输出子文件夹",
+                    "actionType": "command",
+                    "url": "",
+                    "hideTitle": true,
+                    "variant": "default",
+                    "openInNewTab": true,
+                    "surface": "flat",
+                    "commandId": "ioto-settings:ioto-create-default-output-sub-folders"
+                  },
+                  "w": 3,
+                  "h": 1
+                },
+                {
+                  "id": "component:179716290007",
+                  "type": "button",
+                  "queryId": "",
+                  "options": {
+                    "label": "创建默认项目",
+                    "actionType": "command",
+                    "url": "",
+                    "hideTitle": true,
+                    "variant": "default",
+                    "openInNewTab": true,
+                    "surface": "flat",
+                    "commandId": "ioto-settings:ioto-create-default-projects"
+                  },
+                  "w": 3,
+                  "h": 1
+                },
+                {
+                  "id": "component:179716290008",
+                  "type": "button",
+                  "queryId": "",
+                  "options": {
+                    "label": "配置Templater路径",
+                    "actionType": "command",
+                    "url": "",
+                    "hideTitle": true,
+                    "variant": "default",
+                    "openInNewTab": true,
+                    "surface": "flat",
+                    "commandId": "ioto-settings:ioto-add-templater-paths"
+                  },
+                  "w": 3,
+                  "h": 1
+                },
+                {
+                  "id": "component:179716290009",
+                  "type": "button",
+                  "queryId": "",
+                  "options": {
+                    "label": "添加IOTO快捷键",
+                    "actionType": "command",
+                    "url": "",
+                    "hideTitle": true,
+                    "variant": "default",
+                    "openInNewTab": true,
+                    "surface": "flat",
+                    "commandId": "ioto-settings:ioto-add-templater-hotkeys"
+                  },
+                  "w": 3,
+                  "h": 1
+                },
+                {
+                  "id": "component:179716290010",
+                  "type": "markdown",
+                  "queryId": "",
+                  "options": {
+                    "markdown": "### 二、日常写作与文件导航\n\n围绕「输入 → 输出」的日常动作：闪念的打开与速记、打开当前任务列表、在同一文件夹里前后翻页，以及在正文里插入出链、编辑当前行的条目控制。",
+                    "hideTitle": true,
+                    "surface": "flat",
+                    "textAlign": "left"
+                  },
+                  "w": 12,
+                  "h": 2
+                },
+                {
+                  "id": "component:179716290011",
+                  "type": "button",
+                  "queryId": "",
+                  "options": {
+                    "label": "创建或打开今日闪念",
+                    "actionType": "command",
+                    "url": "",
+                    "hideTitle": true,
+                    "variant": "primary",
+                    "openInNewTab": true,
+                    "surface": "flat",
+                    "commandId": "ioto-settings:ioto-open-or-create-today-fleeting",
+                    "textColor": "#ffffff"
+                  },
+                  "w": 3,
+                  "h": 1
+                },
+                {
+                  "id": "component:179716290012",
+                  "type": "button",
+                  "queryId": "",
+                  "options": {
+                    "label": "记录闪念",
+                    "actionType": "command",
+                    "url": "",
+                    "hideTitle": true,
+                    "variant": "primary",
+                    "openInNewTab": true,
+                    "surface": "flat",
+                    "commandId": "ioto-settings:ioto-capture-fleeting",
+                    "textColor": "#ffffff"
+                  },
+                  "w": 3,
+                  "h": 1
+                },
+                {
+                  "id": "component:179716290013",
+                  "type": "button",
+                  "queryId": "",
+                  "options": {
+                    "label": "打开当前的任务列表",
+                    "actionType": "command",
+                    "url": "",
+                    "hideTitle": true,
+                    "variant": "default",
+                    "openInNewTab": true,
+                    "surface": "flat",
+                    "commandId": "ioto-settings:ioto-open-current-tdls"
+                  },
+                  "w": 3,
+                  "h": 1
+                },
+                {
+                  "id": "component:179716290014",
+                  "type": "button",
+                  "queryId": "",
+                  "options": {
+                    "label": "打开上一个文件",
+                    "actionType": "command",
+                    "url": "",
+                    "hideTitle": true,
+                    "variant": "default",
+                    "openInNewTab": true,
+                    "surface": "flat",
+                    "commandId": "ioto-settings:ioto-open-prev-file"
+                  },
+                  "w": 3,
+                  "h": 1
+                },
+                {
+                  "id": "component:179716290015",
+                  "type": "button",
+                  "queryId": "",
+                  "options": {
+                    "label": "打开下一个文件",
+                    "actionType": "command",
+                    "url": "",
+                    "hideTitle": true,
+                    "variant": "default",
+                    "openInNewTab": true,
+                    "surface": "flat",
+                    "commandId": "ioto-settings:ioto-open-next-file"
+                  },
+                  "w": 3,
+                  "h": 1
+                },
+                {
+                  "id": "component:179716290016",
+                  "type": "button",
+                  "queryId": "",
+                  "options": {
+                    "label": "插入当前笔记的出链",
+                    "actionType": "command",
+                    "url": "",
+                    "hideTitle": true,
+                    "variant": "default",
+                    "openInNewTab": true,
+                    "surface": "flat",
+                    "commandId": "ioto-settings:ioto-insert-outgoing-link"
+                  },
+                  "w": 3,
+                  "h": 1
+                },
+                {
+                  "id": "component:179716290017",
+                  "type": "button",
+                  "queryId": "",
+                  "options": {
+                    "label": "编辑条目控制",
+                    "actionType": "command",
+                    "url": "",
+                    "hideTitle": true,
+                    "variant": "default",
+                    "openInNewTab": true,
+                    "surface": "flat",
+                    "commandId": "ioto-settings:ioto-edit-item-controls"
+                  },
+                  "w": 3,
+                  "h": 1
+                },
+                {
+                  "id": "component:179716290018",
+                  "type": "markdown",
+                  "queryId": "",
+                  "options": {
+                    "markdown": "### 三、项目管理\n\n项目名同时对应 `3-任务` 与 `4-成果` 下的同名文件夹。「删除项目」会先让你选择项目、再二次确认，不会静默删除。",
+                    "hideTitle": true,
+                    "surface": "flat",
+                    "textAlign": "left"
+                  },
+                  "w": 12,
+                  "h": 2
+                },
+                {
+                  "id": "component:179716290019",
+                  "type": "button",
+                  "queryId": "",
+                  "options": {
+                    "label": "创建新项目",
+                    "actionType": "command",
+                    "url": "",
+                    "hideTitle": true,
+                    "variant": "default",
+                    "openInNewTab": true,
+                    "surface": "flat",
+                    "commandId": "ioto-settings:ioto-create-project"
+                  },
+                  "w": 3,
+                  "h": 1
+                },
+                {
+                  "id": "component:179716290020",
+                  "type": "button",
+                  "queryId": "",
+                  "options": {
+                    "label": "删除项目",
+                    "actionType": "command",
+                    "url": "",
+                    "hideTitle": true,
+                    "variant": "danger",
+                    "openInNewTab": true,
+                    "surface": "flat",
+                    "commandId": "ioto-settings:ioto-delete-project",
+                    "textColor": "#ffffff"
+                  },
+                  "w": 3,
+                  "h": 1
+                },
+                {
+                  "id": "component:179716290021",
+                  "type": "markdown",
+                  "queryId": "",
+                  "options": {
+                    "markdown": "### 四、AI 任务执行\n\n把当前笔记当作任务交给 AI：正式跑、只跑清单、先预演再跑；被中断的一轮可以续跑，运行中还能随时停止并调出任务控制台查看过程。",
+                    "hideTitle": true,
+                    "surface": "flat",
+                    "textAlign": "left"
+                  },
+                  "w": 12,
+                  "h": 2
+                },
+                {
+                  "id": "component:179716290022",
+                  "type": "button",
+                  "queryId": "",
+                  "options": {
+                    "label": "执行任务",
+                    "actionType": "command",
+                    "url": "",
+                    "hideTitle": true,
+                    "variant": "primary",
+                    "openInNewTab": true,
+                    "surface": "flat",
+                    "commandId": "ioto-settings:ioto-run-task",
+                    "textColor": "#ffffff"
+                  },
+                  "w": 3,
+                  "h": 1
+                },
+                {
+                  "id": "component:179716290023",
+                  "type": "button",
+                  "queryId": "",
+                  "options": {
+                    "label": "运行任务清单",
+                    "actionType": "command",
+                    "url": "",
+                    "hideTitle": true,
+                    "variant": "default",
+                    "openInNewTab": true,
+                    "surface": "flat",
+                    "commandId": "ioto-settings:ioto-run-task-checklist"
+                  },
+                  "w": 3,
+                  "h": 1
+                },
+                {
+                  "id": "component:179716290024",
+                  "type": "button",
+                  "queryId": "",
+                  "options": {
+                    "label": "预演AI任务",
+                    "actionType": "command",
+                    "url": "",
+                    "hideTitle": true,
+                    "variant": "default",
+                    "openInNewTab": true,
+                    "surface": "flat",
+                    "commandId": "ioto-settings:ioto-run-task-dry-run"
+                  },
+                  "w": 3,
+                  "h": 1
+                },
+                {
+                  "id": "component:179716290025",
+                  "type": "button",
+                  "queryId": "",
+                  "options": {
+                    "label": "继续执行任务",
+                    "actionType": "command",
+                    "url": "",
+                    "hideTitle": true,
+                    "variant": "default",
+                    "openInNewTab": true,
+                    "surface": "flat",
+                    "commandId": "ioto-settings:ioto-resume-interrupted"
+                  },
+                  "w": 3,
+                  "h": 1
+                },
+                {
+                  "id": "component:179716290026",
+                  "type": "button",
+                  "queryId": "",
+                  "options": {
+                    "label": "停止 AI 任务",
+                    "actionType": "command",
+                    "url": "",
+                    "hideTitle": true,
+                    "variant": "warning",
+                    "openInNewTab": true,
+                    "surface": "flat",
+                    "commandId": "ioto-settings:ioto-stop-ai-task",
+                    "textColor": "#ffffff"
+                  },
+                  "w": 3,
+                  "h": 1
+                },
+                {
+                  "id": "component:179716290027",
+                  "type": "button",
+                  "queryId": "",
+                  "options": {
+                    "label": "打开 AI 任务侧栏",
+                    "actionType": "command",
+                    "url": "",
+                    "hideTitle": true,
+                    "variant": "default",
+                    "openInNewTab": true,
+                    "surface": "flat",
+                    "commandId": "ioto-settings:ioto-open-ai-task-sidebar"
+                  },
+                  "w": 3,
+                  "h": 1
+                },
+                {
+                  "id": "component:179716290028",
+                  "type": "button",
+                  "queryId": "",
+                  "options": {
+                    "label": "切换任务控制台",
+                    "actionType": "command",
+                    "url": "",
+                    "hideTitle": true,
+                    "variant": "default",
+                    "openInNewTab": true,
+                    "surface": "flat",
+                    "commandId": "ioto-settings:ioto-toggle-console"
+                  },
+                  "w": 3,
+                  "h": 1
+                },
+                {
+                  "id": "component:179716290029",
+                  "type": "button",
+                  "queryId": "",
+                  "options": {
+                    "label": "新窗口打开控制台",
+                    "actionType": "command",
+                    "url": "",
+                    "hideTitle": true,
+                    "variant": "default",
+                    "openInNewTab": true,
+                    "surface": "flat",
+                    "commandId": "ioto-settings:ioto-open-console-window"
+                  },
+                  "w": 3,
+                  "h": 1
+                },
+                {
+                  "id": "component:179716290030",
+                  "type": "markdown",
+                  "queryId": "",
+                  "options": {
+                    "markdown": "### 五、定时任务\n\n为当前笔记设置或取消定时任务。设置后按计划自动触发；取消是静默清除笔记里的定时标记，不弹确认，所以没绑快捷键。",
+                    "hideTitle": true,
+                    "surface": "flat",
+                    "textAlign": "left"
+                  },
+                  "w": 12,
+                  "h": 2
+                },
+                {
+                  "id": "component:179716290031",
+                  "type": "button",
+                  "queryId": "",
+                  "options": {
+                    "label": "设置定时任务",
+                    "actionType": "command",
+                    "url": "",
+                    "hideTitle": true,
+                    "variant": "default",
+                    "openInNewTab": true,
+                    "surface": "flat",
+                    "commandId": "ioto-settings:ioto-set-schedule"
+                  },
+                  "w": 3,
+                  "h": 1
+                },
+                {
+                  "id": "component:179716290032",
+                  "type": "button",
+                  "queryId": "",
+                  "options": {
+                    "label": "取消定时任务",
+                    "actionType": "command",
+                    "url": "",
+                    "hideTitle": true,
+                    "variant": "default",
+                    "openInNewTab": true,
+                    "surface": "flat",
+                    "commandId": "ioto-settings:ioto-unset-schedule"
+                  },
+                  "w": 3,
+                  "h": 1
+                },
+                {
+                  "id": "component:179716290033",
+                  "type": "markdown",
+                  "queryId": "",
+                  "options": {
+                    "markdown": "### 六、诊断与维护\n\n体检与一次性运维：查看框架各分区的健康状态、修复失效的模板快捷键、把散落的自定义模板收拢到个人模板树，以及查看同步模板调用链、WPS 多维表结构（最后一项仅桌面端）。",
+                    "hideTitle": true,
+                    "surface": "flat",
+                    "textAlign": "left"
+                  },
+                  "w": 12,
+                  "h": 2
+                },
+                {
+                  "id": "component:179716290034",
+                  "type": "button",
+                  "queryId": "",
+                  "options": {
+                    "label": "IOTO 诊断",
+                    "actionType": "command",
+                    "url": "",
+                    "hideTitle": true,
+                    "variant": "default",
+                    "openInNewTab": true,
+                    "surface": "flat",
+                    "commandId": "ioto-settings:ioto-diagnose"
+                  },
+                  "w": 3,
+                  "h": 1
+                },
+                {
+                  "id": "component:179716290035",
+                  "type": "button",
+                  "queryId": "",
+                  "options": {
+                    "label": "修复失效快捷键",
+                    "actionType": "command",
+                    "url": "",
+                    "hideTitle": true,
+                    "variant": "default",
+                    "openInNewTab": true,
+                    "surface": "flat",
+                    "commandId": "ioto-settings:ioto-clean-or-repair-template-hotkeys"
+                  },
+                  "w": 3,
+                  "h": 1
+                },
+                {
+                  "id": "component:179716290036",
+                  "type": "button",
+                  "queryId": "",
+                  "options": {
+                    "label": "收拢自定义模板",
+                    "actionType": "command",
+                    "url": "",
+                    "hideTitle": true,
+                    "variant": "default",
+                    "openInNewTab": true,
+                    "surface": "flat",
+                    "commandId": "ioto-settings:ioto-collect-user-templates"
+                  },
+                  "w": 3,
+                  "h": 1
+                },
+                {
+                  "id": "component:179716290037",
+                  "type": "button",
+                  "queryId": "",
+                  "options": {
+                    "label": "查看同步模板调用链",
+                    "actionType": "command",
+                    "url": "",
+                    "hideTitle": true,
+                    "variant": "default",
+                    "openInNewTab": true,
+                    "surface": "flat",
+                    "commandId": "ioto-settings:ioto-view-sync-template-chain"
+                  },
+                  "w": 3,
+                  "h": 1
+                },
+                {
+                  "id": "component:179716290038",
+                  "type": "button",
+                  "queryId": "",
+                  "options": {
+                    "label": "查看WPS表结构",
+                    "actionType": "command",
+                    "url": "",
+                    "hideTitle": true,
+                    "variant": "default",
+                    "openInNewTab": true,
+                    "surface": "flat",
+                    "commandId": "ioto-settings:ioto-view-wps-schema"
+                  },
+                  "w": 3,
+                  "h": 1
+                }
+              ],
+              "columns": 12,
+              "rowHeight": 56,
+              "gap": 8
+            }
+          ],
+          "queries": [],
           "customFilters": []
         },
         "warnings": []
