@@ -1109,6 +1109,10 @@
     font-variant-numeric: tabular-nums;
 }
 
+.modal-container:has(.ioto-dashboard-modal) {
+    z-index: 99;
+}
+
 /* Project tasks modal (outside the dashboard view container) */
 .modal.ioto-dashboard-modal.ioto-dashboard-modal--project-tasks:not(.is-fullscreen) {
     width: min(560px, 92vw);
