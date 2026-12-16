@@ -1181,8 +1181,8 @@ export default {
 
 	// 筆記聚合彈窗預覽面板
 	NOTE_PREVIEW_BACK: "返回",
-	NOTE_PREVIEW_HINT_PREVIEW_OPEN: "單擊預覽 · ⌘/Ctrl+單擊直接開啟",
-	NOTE_PREVIEW_HINT_NOTE_LINK: "單擊預覽 · ⌘/Ctrl+單擊在新分頁開啟",
+	NOTE_PREVIEW_HINT_PREVIEW_OPEN: "單擊預覽 · ⌘/Ctrl+單擊直接開啟 · ↑/↓ 切換預覽",
+	NOTE_PREVIEW_HINT_NOTE_LINK: "單擊預覽 · ⌘/Ctrl+單擊在新分頁開啟 · ↑/↓ 切換預覽",
 	NOTE_PREVIEW_FILTERED_OUT: "目前條目不在篩選結果中",
 	NOTE_PREVIEW_OPEN_NOTE: "開啟筆記",
 	NOTE_PREVIEW_OPEN_FILE: "開啟檔案",

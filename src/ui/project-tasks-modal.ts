@@ -25,6 +25,12 @@ import type {
 } from "../metrics/types";
 import { NotePreviewPane } from "./note-preview-pane";
 import { applyModalShell, leaveModalFullscreen } from "./modal-shell";
+import {
+	computeListScrollTop,
+	nextNavigableIndex,
+	resolveListArrow,
+	resolveRovingIndex,
+} from "./list-keyboard-nav";
 import { clickActionFor } from "./preview-target";
 
 const MAX_MARKDOWN_ROWS = 100;
@@ -63,10 +69,19 @@ function isOverdue(dueDate: string | undefined): boolean {
 	return due < today.getTime();
 }
 
+interface NoteGroupEntry {
+	section: HTMLElement;
+	link: HTMLAnchorElement;
+	path: string;
+	label: string;
+}
+
 export class ProjectTasksModal extends Modal {
 	private readonly renderHost = new Component();
 	private pane: NotePreviewPane | null = null;
-	private readonly noteGroups = new Map<HTMLElement, string>();
+	private listEl: HTMLElement | null = null;
+	private noteGroupEntries: NoteGroupEntry[] = [];
+	private lastPreviewPath = "";
 
 	constructor(
 		app: App,
@@ -153,7 +168,9 @@ export class ProjectTasksModal extends Modal {
 			cls: "ioto-split-list ioto-modal-body ioto-project-tasks-body",
 		});
 		const paneHost = split.createDiv({ cls: "ioto-split-pane" });
-		this.noteGroups.clear();
+		this.listEl = body;
+		this.noteGroupEntries = [];
+		this.lastPreviewPath = "";
 		this.pane?.destroy();
 		this.pane = new NotePreviewPane({
 			app: this.app,
@@ -167,13 +184,20 @@ export class ProjectTasksModal extends Modal {
 				this.options.resolvePreviewLink(linktext, sourcePath),
 			openExternalLink: (href) =>
 				this.options.openExternalLink(href),
-			onChange: () => this.syncActiveGroups(),
+			onChange: (target) => {
+				if (target?.path) this.lastPreviewPath = target.path;
+				this.syncActiveGroups();
+			},
+			onCollapse: () => this.handlePreviewCollapse(),
 		});
 		if (pendingTotal === 0) {
 			this.renderEmpty(body, group.bucket.total, ratio);
 		} else {
 			this.renderGroups(body, pending, pending.length <= MAX_MARKDOWN_ROWS);
 		}
+		this.pane?.prefetchMarkdown(
+			this.noteGroupEntries.map((entry) => entry.path),
+		);
 
 		const footer = contentEl.createDiv({ cls: "ioto-modal-footer" });
 		const scope = footer.createDiv({ cls: "ioto-project-tasks-scope" });
@@ -220,7 +244,9 @@ export class ProjectTasksModal extends Modal {
 	onClose(): void {
 		this.pane?.destroy();
 		this.pane = null;
-		this.noteGroups.clear();
+		this.listEl = null;
+		this.noteGroupEntries = [];
+		this.lastPreviewPath = "";
 		this.contentEl.empty();
 		this.renderHost.unload();
 	}
@@ -245,11 +271,113 @@ export class ProjectTasksModal extends Modal {
 
 	private syncActiveGroups(): void {
 		const currentPath = this.pane?.currentTarget()?.path ?? "";
-		for (const [section, path] of this.noteGroups) {
-			section.toggleClass(
-				"is-active",
-				currentPath.length > 0 && path === currentPath,
+		let activeEntry: NoteGroupEntry | null = null;
+		for (const entry of this.noteGroupEntries) {
+			const active =
+				currentPath.length > 0 && entry.path === currentPath;
+			entry.section.toggleClass("is-active", active);
+			if (active) {
+				entry.link.setAttr("aria-current", "true");
+				if (!activeEntry) activeEntry = entry;
+			} else {
+				entry.link.removeAttribute("aria-current");
+			}
+		}
+		this.applyRovingEntry(activeEntry);
+	}
+
+	private applyRovingEntry(activeEntry: NoteGroupEntry | null): void {
+		const entries = this.noteGroupEntries;
+		if (entries.length === 0) return;
+		const activeIndex = activeEntry ? entries.indexOf(activeEntry) : -1;
+		const rovingIndex = resolveRovingIndex(activeIndex, entries.length);
+		entries.forEach((entry, index) => {
+			entry.link.tabIndex = index === rovingIndex ? 0 : -1;
+		});
+	}
+
+	private stepGroupByArrow(
+		triggerPath: string,
+		arrow: { delta: -1 | 1; jump: boolean },
+	): void {
+		const entries = this.noteGroupEntries;
+		const count = entries.length;
+		if (count === 0) return;
+		const currentPath = this.pane?.currentTarget()?.path ?? "";
+		const activeIndex =
+			currentPath.length > 0
+				? entries.findIndex((entry) => entry.path === currentPath)
+				: -1;
+		let nextIndex: number | null;
+		if (activeIndex >= 0) {
+			nextIndex = nextNavigableIndex(
+				activeIndex,
+				count,
+				arrow.delta,
+				arrow.jump,
 			);
+		} else if (arrow.jump) {
+			nextIndex = nextNavigableIndex(-1, count, arrow.delta, true);
+		} else {
+			const triggerIndex = entries.findIndex(
+				(entry) => entry.path === triggerPath,
+			);
+			nextIndex = triggerIndex >= 0 ? triggerIndex : null;
+		}
+		if (nextIndex === null) return;
+		const entry = entries[nextIndex];
+		if (entry) this.selectGroup(entry);
+	}
+
+	private selectGroup(entry: NoteGroupEntry): void {
+		this.pane?.open({
+			path: entry.path,
+			label: entry.label,
+			kind: "note",
+		});
+		this.applyRovingEntry(entry);
+		entry.link.focus({ preventScroll: true });
+		this.scrollListToSection(entry.section);
+	}
+
+	private scrollListToSection(section: HTMLElement): void {
+		const list = this.listEl;
+		if (!list) return;
+		const containerRect = list.getBoundingClientRect();
+		const sectionRect = section.getBoundingClientRect();
+		list.scrollTop = computeListScrollTop(
+			containerRect.top,
+			containerRect.bottom,
+			list.scrollTop,
+			sectionRect.top,
+			sectionRect.bottom,
+		);
+	}
+
+	private handlePreviewCollapse(): void {
+		const path = this.lastPreviewPath;
+		const entry =
+			(path
+				? this.noteGroupEntries.find((candidate) => candidate.path === path)
+				: undefined) ?? null;
+		if (entry) {
+			this.applyRovingEntry(entry);
+			entry.link.focus({ preventScroll: true });
+			this.scrollListToSection(entry.section);
+			return;
+		}
+		const first = this.noteGroupEntries[0];
+		if (first) {
+			this.applyRovingEntry(first);
+			first.link.focus({ preventScroll: true });
+			this.scrollListToSection(first.section);
+			return;
+		}
+		const fallback = this.contentEl.querySelector<HTMLButtonElement>(
+			".ioto-modal-footer__actions button",
+		);
+		if (fallback && !fallback.disabled) {
+			fallback.focus({ preventScroll: true });
 		}
 	}
 
@@ -281,7 +409,6 @@ export class ProjectTasksModal extends Modal {
 			const section = host.createDiv({
 				cls: "ioto-project-tasks-note-group",
 			});
-			this.noteGroups.set(section, note.path);
 			if (this.pane?.currentTarget()?.path === note.path) {
 				section.addClass("is-active");
 			}
@@ -293,6 +420,21 @@ export class ProjectTasksModal extends Modal {
 				text: label,
 				href: note.path,
 				title: note.path,
+				attr: { tabindex: "-1" },
+			});
+			this.noteGroupEntries.push({
+				section,
+				link,
+				path: note.path,
+				label,
+			});
+			link.addEventListener("keydown", (event) => {
+				if (event.isComposing) return;
+				const arrow = resolveListArrow(event);
+				if (!arrow) return;
+				event.preventDefault();
+				event.stopPropagation();
+				this.stepGroupByArrow(note.path, arrow);
 			});
 			link.addEventListener("click", (event) => {
 				event.preventDefault();
@@ -385,7 +527,15 @@ export class ProjectTasksModal extends Modal {
 			open(event.metaKey || event.ctrlKey);
 		});
 		row.addEventListener("keydown", (event: KeyboardEvent) => {
+			if (event.isComposing) return;
 			if (onLink(event.target)) return;
+			const arrow = resolveListArrow(event);
+			if (arrow) {
+				event.preventDefault();
+				event.stopPropagation();
+				this.stepGroupByArrow(item.path, arrow);
+				return;
+			}
 			if (event.key === "Enter" || event.key === " ") {
 				event.preventDefault();
 				open(false);

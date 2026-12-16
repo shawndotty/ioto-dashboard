@@ -12,6 +12,12 @@ import { t } from "../lang/helpers";
 import { formatSize } from "../dashboard/dataset/types";
 import { NotePreviewPane } from "./note-preview-pane";
 import { applyModalShell, leaveModalFullscreen } from "./modal-shell";
+import {
+	computeListScrollTop,
+	nextNavigableIndex,
+	resolveListArrow,
+	resolveRovingIndex,
+} from "./list-keyboard-nav";
 import { clickActionFor, folderRowAction } from "./preview-target";
 
 const MAX_FOLDER_ITEMS = 1000;
@@ -56,7 +62,14 @@ export class FolderContentsModal extends Modal {
 	private includeSubfolders = false;
 	private pane: NotePreviewPane | null = null;
 	private mainEl: HTMLElement | null = null;
+	private listEl: HTMLElement | null = null;
 	private readonly rowPaths = new Map<HTMLElement, string>();
+	private readonly rowLabels = new Map<HTMLElement, string>();
+	private fileRows: HTMLElement[] = [];
+	private firstRowEl: HTMLElement | null = null;
+	private subfoldersCheckbox: HTMLInputElement | null = null;
+	private lastPreviewPath = "";
+	private suppressCollapseFocus = false;
 
 	constructor(
 		app: App,
@@ -88,7 +101,14 @@ export class FolderContentsModal extends Modal {
 		this.pane?.destroy();
 		this.pane = null;
 		this.mainEl = null;
+		this.listEl = null;
 		this.rowPaths.clear();
+		this.rowLabels.clear();
+		this.fileRows = [];
+		this.firstRowEl = null;
+		this.subfoldersCheckbox = null;
+		this.lastPreviewPath = "";
+		this.suppressCollapseFocus = false;
 		this.contentEl.empty();
 	}
 
@@ -128,7 +148,13 @@ export class FolderContentsModal extends Modal {
 				this.options.resolvePreviewLink(linktext, sourcePath),
 			openExternalLink: (href) =>
 				this.options.openExternalLink(href),
-			onChange: () => this.syncActiveRows(),
+			onChange: (target) => {
+				if (target?.path) this.lastPreviewPath = target.path;
+				this.syncActiveRows();
+			},
+			onCollapse: () => {
+				if (!this.suppressCollapseFocus) this.handlePreviewCollapse();
+			},
 		});
 		const hint = this.contentEl.createDiv({ cls: "ioto-split-hint" });
 		hint.createSpan({
@@ -139,9 +165,122 @@ export class FolderContentsModal extends Modal {
 
 	private syncActiveRows(): void {
 		const currentPath = this.pane?.currentTarget()?.path ?? "";
-		for (const [row, path] of this.rowPaths) {
-			row.toggleClass("is-active", path === currentPath);
+		let activeRow: HTMLElement | null = null;
+		for (const row of this.fileRows) {
+			const path = this.rowPaths.get(row) ?? "";
+			const active = currentPath.length > 0 && path === currentPath;
+			row.toggleClass("is-active", active);
+			if (active) {
+				row.setAttr("aria-current", "true");
+				if (!activeRow) activeRow = row;
+			} else {
+				row.removeAttribute("aria-current");
+			}
 		}
+		this.applyRovingRow(activeRow);
+	}
+
+	private applyRovingRow(row: HTMLElement | null): void {
+		const rows = this.fileRows;
+		if (rows.length === 0) return;
+		const activeIndex = row ? rows.indexOf(row) : -1;
+		const rovingIndex = resolveRovingIndex(activeIndex, rows.length);
+		rows.forEach((candidate, index) => {
+			candidate.tabIndex = index === rovingIndex ? 0 : -1;
+		});
+	}
+
+	private stepByArrow(
+		triggerRow: HTMLElement,
+		arrow: { delta: -1 | 1; jump: boolean },
+	): void {
+		const rows = this.fileRows;
+		const count = rows.length;
+		if (count === 0) return;
+		const currentPath = this.pane?.currentTarget()?.path ?? "";
+		const triggerIndex = rows.indexOf(triggerRow);
+		let activeIndex = -1;
+		if (currentPath.length > 0) {
+			activeIndex = rows.findIndex(
+				(row) => this.rowPaths.get(row) === currentPath,
+			);
+			if (triggerIndex >= 0 && this.rowPaths.get(triggerRow) === currentPath) {
+				activeIndex = triggerIndex;
+			}
+		}
+		let nextIndex: number | null;
+		if (activeIndex >= 0) {
+			nextIndex = nextNavigableIndex(
+				activeIndex,
+				count,
+				arrow.delta,
+				arrow.jump,
+			);
+		} else if (arrow.jump) {
+			nextIndex = nextNavigableIndex(-1, count, arrow.delta, true);
+		} else {
+			nextIndex = triggerIndex >= 0 ? triggerIndex : -1;
+			if (nextIndex < 0) return;
+		}
+		if (nextIndex === null) return;
+		this.selectFileRow(nextIndex);
+	}
+
+	private selectFileRow(index: number): void {
+		const row = this.fileRows[index];
+		const path = row ? this.rowPaths.get(row) : undefined;
+		if (!row || !path) return;
+		const label = this.rowLabels.get(row) ?? path;
+		this.pane?.open({ path, label, kind: "note" });
+		this.applyRovingRow(row);
+		row.focus({ preventScroll: true });
+		this.scrollListToRow(row);
+	}
+
+	private scrollListToRow(row: HTMLElement): void {
+		const list = this.listEl;
+		if (!list) return;
+		const containerRect = list.getBoundingClientRect();
+		const rowRect = row.getBoundingClientRect();
+		list.scrollTop = computeListScrollTop(
+			containerRect.top,
+			containerRect.bottom,
+			list.scrollTop,
+			rowRect.top,
+			rowRect.bottom,
+		);
+	}
+
+	private handlePreviewCollapse(): void {
+		const path = this.lastPreviewPath;
+		const row =
+			(path
+				? this.fileRows.find(
+						(candidate) => this.rowPaths.get(candidate) === path,
+					)
+				: undefined) ?? null;
+		if (row) {
+			this.applyRovingRow(row);
+			row.focus({ preventScroll: true });
+			this.scrollListToRow(row);
+			return;
+		}
+		const back =
+			this.mainEl?.querySelector<HTMLElement>(
+				".ioto-folder-contents-back",
+			) ?? null;
+		if (back) {
+			back.focus({ preventScroll: true });
+			return;
+		}
+		const first = this.fileRows[0];
+		if (first) {
+			this.applyRovingRow(first);
+			first.focus({ preventScroll: true });
+			this.scrollListToRow(first);
+			return;
+		}
+		this.firstRowEl?.focus({ preventScroll: true });
 	}
 
 	private folderLabel(folder: TFolder): string {
@@ -157,6 +296,11 @@ export class FolderContentsModal extends Modal {
 
 		content.empty();
 		this.rowPaths.clear();
+		this.rowLabels.clear();
+		this.fileRows = [];
+		this.firstRowEl = null;
+		this.subfoldersCheckbox = null;
+		this.listEl = null;
 
 		const listing = this.loadListing(folder);
 
@@ -214,13 +358,16 @@ export class FolderContentsModal extends Modal {
 			attr: { type: "checkbox" },
 		});
 		checkbox.checked = this.includeSubfolders;
+		this.subfoldersCheckbox = checkbox;
 		toggle.createSpan({ text: t("QUERY_INCLUDE_SUBFOLDERS") });
 		checkbox.addEventListener("change", () => {
 			this.includeSubfolders = checkbox.checked;
 			this.render();
+			this.subfoldersCheckbox?.focus({ preventScroll: true });
 		});
 
 		const list = content.createDiv({ cls: "ioto-folder-contents-list" });
+		this.listEl = list;
 		if (listing.entries.length === 0) {
 			list.createDiv({
 				cls: "ioto-folder-contents-empty",
@@ -231,6 +378,12 @@ export class FolderContentsModal extends Modal {
 				this.renderRow(list, entry);
 			}
 		}
+		this.syncActiveRows();
+		this.pane?.prefetchMarkdown(
+			this.fileRows
+				.map((row) => this.rowPaths.get(row))
+				.filter((path): path is string => Boolean(path)),
+		);
 
 		if (listing.truncated) {
 			content.createDiv({
@@ -303,13 +456,16 @@ export class FolderContentsModal extends Modal {
 		const row = host.createDiv({
 			cls: `ioto-folder-contents-row${isFolder ? " is-folder" : " is-file"}`,
 			attr: {
-				tabindex: "0",
+				tabindex: isFolder ? "0" : "-1",
 				role: isFolder ? "button" : "link",
 				"aria-label": entry.label,
 			},
 		});
+		if (!this.firstRowEl) this.firstRowEl = row;
 		if (!isFolder && node instanceof TFile) {
 			this.rowPaths.set(row, node.path);
+			this.rowLabels.set(row, node.name);
+			this.fileRows.push(row);
 			if (this.pane?.currentTarget()?.path === node.path) {
 				row.addClass("is-active");
 			}
@@ -377,6 +533,28 @@ export class FolderContentsModal extends Modal {
 			activate(clickActionFor(event) === "open");
 		});
 		row.addEventListener("keydown", (event) => {
+			if (event.isComposing) return;
+			const targetEl =
+				event.target instanceof HTMLElement ? event.target : null;
+			if (
+				!isFolder &&
+				targetEl &&
+				targetEl !== row &&
+				targetEl.closest(
+					'button, input, textarea, select, a, [contenteditable="true"]',
+				)
+			) {
+				return;
+			}
+			if (!isFolder) {
+				const arrow = resolveListArrow(event);
+				if (arrow) {
+					event.preventDefault();
+					event.stopPropagation();
+					this.stepByArrow(row, arrow);
+					return;
+				}
+			}
 			if (event.key !== "Enter" && event.key !== " ") return;
 			event.preventDefault();
 			activate(clickActionFor(event) === "open");
@@ -384,8 +562,20 @@ export class FolderContentsModal extends Modal {
 	}
 
 	private navigate(folder: TFolder): void {
-		this.pane?.collapse();
+		this.suppressCollapseFocus = true;
+		try {
+			this.pane?.collapse();
+		} finally {
+			this.suppressCollapseFocus = false;
+		}
 		this.current = folder;
 		this.render();
+		const target =
+			this.firstRowEl ??
+			this.mainEl?.querySelector<HTMLElement>(
+				".ioto-folder-contents-back",
+			) ??
+			null;
+		target?.focus({ preventScroll: true });
 	}
 }

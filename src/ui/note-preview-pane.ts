@@ -31,6 +31,7 @@ export interface NotePreviewPaneOptions {
 	): { path: string; subpath?: string } | null;
 	openExternalLink(href: string): void;
 	onChange?: (target: PreviewTarget | null) => void;
+	onCollapse?: () => void;
 }
 
 interface CoreEmbedContext {
@@ -62,6 +63,7 @@ interface EmbedRegistryHost {
 const BODY_STATE_CLASSES = ["is-embed-preview", "is-pdf-embed"];
 
 const HIGHLIGHT_DURATION_MS = 1600;
+const PREVIEW_PREFETCH_CONCURRENCY = 8;
 
 function targetLabel(target: PreviewTarget): string {
 	if (target.label && target.label.trim()) return target.label;
@@ -74,6 +76,7 @@ export class NotePreviewPane {
 	private previewToken = 0;
 	private component: Component | null = null;
 	private readonly bodyCache = new Map<string, string>();
+	private readonly prefetchInFlight = new Set<string>();
 	private readonly rootEl: HTMLElement;
 	private readonly backEl: HTMLButtonElement;
 	private readonly titleEl: HTMLElement;
@@ -196,6 +199,7 @@ export class NotePreviewPane {
 		this.updateBackButton();
 		this.options.modal.modalEl.removeClass("is-split");
 		if (wasActive) this.notifyChange();
+		if (wasActive) this.options.onCollapse?.();
 		return wasActive;
 	}
 
@@ -207,6 +211,39 @@ export class NotePreviewPane {
 
 	isActive(): boolean {
 		return this.stack.length > 0;
+	}
+
+	prefetchMarkdown(paths: readonly string[]): void {
+		const queue: Array<{ path: string; file: TFile }> = [];
+		for (const path of new Set(paths)) {
+			if (!path || !isMarkdownPath(path)) continue;
+			if (this.bodyCache.has(path) || this.prefetchInFlight.has(path)) {
+				continue;
+			}
+			const file = this.options.app.vault.getAbstractFileByPath(path);
+			if (!(file instanceof TFile)) continue;
+			this.prefetchInFlight.add(path);
+			queue.push({ path, file });
+		}
+		if (queue.length === 0) return;
+		let cursor = 0;
+		const worker = (): void => {
+			const next = queue[cursor];
+			cursor += 1;
+			if (!next) return;
+			void this.options.app.vault
+				.cachedRead(next.file)
+				.then((raw) => {
+					this.bodyCache.set(next.path, raw);
+				})
+				.catch(() => undefined)
+				.finally(() => {
+					this.prefetchInFlight.delete(next.path);
+					worker();
+				});
+		};
+		const workers = Math.min(PREVIEW_PREFETCH_CONCURRENCY, queue.length);
+		for (let i = 0; i < workers; i += 1) worker();
 	}
 
 	currentTarget(): PreviewTarget | null {
@@ -224,6 +261,7 @@ export class NotePreviewPane {
 		this.clearHighlight();
 		this.resetRenderedState();
 		this.bodyCache.clear();
+		this.prefetchInFlight.clear();
 		this.updateBackButton();
 		this.options.modal.modalEl.removeClass("is-split");
 		this.options.containerEl.empty();

@@ -15,6 +15,12 @@ import {
 import { NotePreviewPane } from "./note-preview-pane";
 import { applyModalShell, leaveModalFullscreen } from "./modal-shell";
 import {
+	computeListScrollTop,
+	nextNavigableIndex,
+	resolveListArrow,
+	resolveRovingIndex,
+} from "./list-keyboard-nav";
+import {
 	bucketOpenArgs,
 	bucketRefToTarget,
 	clickActionFor,
@@ -69,6 +75,9 @@ export class ChartBucketModal extends Modal {
 	}> = [];
 	private pane: NotePreviewPane | null = null;
 	private readonly rowTargets = new Map<HTMLElement, PreviewTarget>();
+	private navigableRows: HTMLElement[] = [];
+	private lastPreviewTarget: PreviewTarget | null = null;
+	private lastFocusedRow: HTMLElement | null = null;
 	private matchedRefs: TimelineSourceRef[] = [];
 
 	constructor(
@@ -109,6 +118,9 @@ export class ChartBucketModal extends Modal {
 	onClose(): void {
 		this.destroyPane();
 		this.rowTargets.clear();
+		this.navigableRows = [];
+		this.lastPreviewTarget = null;
+		this.lastFocusedRow = null;
 		this.contentEl.empty();
 	}
 
@@ -144,8 +156,142 @@ export class ChartBucketModal extends Modal {
 
 	private syncActiveRows(): void {
 		const current = this.pane?.currentTarget() ?? null;
+		let activeRow: HTMLElement | null = null;
 		for (const [row, target] of this.rowTargets) {
-			row.toggleClass("is-active", samePreviewTarget(current, target));
+			const active = samePreviewTarget(current, target);
+			row.toggleClass("is-active", active);
+			if (active) {
+				row.setAttr("aria-current", "true");
+				if (!activeRow) activeRow = row;
+			} else {
+				row.removeAttribute("aria-current");
+			}
+		}
+		this.applyRovingTabindex(activeRow);
+	}
+
+	private applyRovingTabindex(activeRow?: HTMLElement | null): void {
+		const rows = this.navigableRows;
+		if (rows.length === 0) return;
+		let target: HTMLElement | null = null;
+		if (activeRow && rows.includes(activeRow)) target = activeRow;
+		if (
+			!target &&
+			this.lastFocusedRow &&
+			this.lastFocusedRow.isConnected &&
+			rows.includes(this.lastFocusedRow)
+		) {
+			target = this.lastFocusedRow;
+		}
+		const targetIndex = target ? rows.indexOf(target) : -1;
+		const rovingIndex = resolveRovingIndex(targetIndex, rows.length);
+		rows.forEach((row, index) => {
+			row.tabIndex = index === rovingIndex ? 0 : -1;
+		});
+	}
+
+	private stepByArrow(
+		triggerRow: HTMLElement,
+		arrow: { delta: -1 | 1; jump: boolean },
+	): void {
+		const rows = this.navigableRows;
+		const count = rows.length;
+		if (count === 0) return;
+		const current = this.pane?.currentTarget() ?? null;
+		let activeIndex = -1;
+		for (let index = 0; index < count; index += 1) {
+			const row = rows[index];
+			if (!row) continue;
+			if (samePreviewTarget(current, this.rowTargets.get(row))) {
+				activeIndex = index;
+				break;
+			}
+		}
+		const triggerIndex = rows.indexOf(triggerRow);
+		if (
+			triggerIndex >= 0 &&
+			samePreviewTarget(current, this.rowTargets.get(triggerRow))
+		) {
+			activeIndex = triggerIndex;
+		}
+		let nextIndex: number | null;
+		if (activeIndex >= 0) {
+			nextIndex = nextNavigableIndex(
+				activeIndex,
+				count,
+				arrow.delta,
+				arrow.jump,
+			);
+		} else if (arrow.jump) {
+			nextIndex = nextNavigableIndex(-1, count, arrow.delta, true);
+		} else {
+			nextIndex = triggerIndex >= 0 ? triggerIndex : null;
+		}
+		if (nextIndex === null) return;
+		this.selectRow(nextIndex);
+	}
+
+	private selectRow(index: number): void {
+		const row = this.navigableRows[index];
+		const target = row ? this.rowTargets.get(row) : undefined;
+		if (!row || !target?.path) return;
+		this.lastFocusedRow = row;
+		this.pane?.open(target);
+		this.applyRovingTabindex();
+		row.focus({ preventScroll: true });
+		this.scrollListToRow(row);
+	}
+
+	private scrollListToRow(row: HTMLElement): void {
+		const list = this.listEl;
+		if (!list) return;
+		const containerRect = list.getBoundingClientRect();
+		const rowRect = row.getBoundingClientRect();
+		list.scrollTop = computeListScrollTop(
+			containerRect.top,
+			containerRect.bottom,
+			list.scrollTop,
+			rowRect.top,
+			rowRect.bottom,
+		);
+	}
+
+	private focusNavigableFromSearch(): void {
+		const current = this.pane?.currentTarget() ?? null;
+		const currentRow =
+			this.navigableRows.find((row) =>
+				samePreviewTarget(current, this.rowTargets.get(row)),
+			) ?? null;
+		const row = currentRow ?? this.navigableRows[0] ?? null;
+		if (!row) return;
+		this.applyRovingTabindex(row);
+		row.focus({ preventScroll: true });
+		this.scrollListToRow(row);
+	}
+
+	private handlePreviewCollapse(): void {
+		const target = this.lastPreviewTarget;
+		const row =
+			(target
+				? this.navigableRows.find((candidate) =>
+						samePreviewTarget(target, this.rowTargets.get(candidate)),
+					)
+				: null) ?? null;
+		if (row) {
+			this.applyRovingTabindex(row);
+			row.focus({ preventScroll: true });
+			this.scrollListToRow(row);
+			return;
+		}
+		if (this.searchInput?.isConnected) {
+			this.searchInput.focus();
+			return;
+		}
+		const first = this.navigableRows[0];
+		if (first) {
+			this.applyRovingTabindex(first);
+			first.focus({ preventScroll: true });
+			this.scrollListToRow(first);
 		}
 	}
 
@@ -179,6 +325,9 @@ export class ChartBucketModal extends Modal {
 		const content = this.contentEl;
 		this.destroyPane();
 		this.rowTargets.clear();
+		this.navigableRows = [];
+		this.lastPreviewTarget = null;
+		this.lastFocusedRow = null;
 		content.empty();
 		this.listEl = null;
 		this.searchInput = null;
@@ -210,10 +359,12 @@ export class ChartBucketModal extends Modal {
 				this.options.resolvePreviewLink(linktext, sourcePath),
 			openExternalLink: (href) =>
 				this.options.openExternalLink(href),
-			onChange: () => {
+			onChange: (target) => {
+				if (target) this.lastPreviewTarget = target;
 				this.syncActiveRows();
 				this.syncFilteredNotice();
 			},
+			onCollapse: () => this.handlePreviewCollapse(),
 		});
 
 		const chips = listCol.createDiv({ cls: "ioto-chart-bucket-chips" });
@@ -302,6 +453,17 @@ export class ChartBucketModal extends Modal {
 			this.applyQuery(input.value);
 		});
 		input.addEventListener("keydown", (event) => {
+			if (event.isComposing) return;
+			if (
+				event.key === "ArrowDown" &&
+				!event.shiftKey &&
+				!event.altKey
+			) {
+				event.preventDefault();
+				event.stopPropagation();
+				this.focusNavigableFromSearch();
+				return;
+			}
 			if (event.key !== "Escape") return;
 			if (!input.value.trim()) return;
 			event.preventDefault();
@@ -353,6 +515,7 @@ export class ChartBucketModal extends Modal {
 		const host = this.listEl;
 		if (!host) return;
 		this.rowTargets.clear();
+		this.navigableRows = [];
 		host.empty();
 		const base = this.filterByMarker();
 		const query = normalizeQuery(this.query);
@@ -379,6 +542,12 @@ export class ChartBucketModal extends Modal {
 		}
 
 		host.scrollTop = 0;
+		this.syncActiveRows();
+		this.pane?.prefetchMarkdown(
+			matched
+				.map((ref) => ref.path)
+				.filter((path): path is string => Boolean(path)),
+		);
 		if (this.countEl && query) {
 			this.countEl.setText(
 				t("CHART_BUCKET_COUNT", [
@@ -448,10 +617,11 @@ export class ChartBucketModal extends Modal {
 	private renderRow(host: HTMLElement, ref: TimelineSourceRef): void {
 		const row = host.createDiv({
 			cls: "ioto-chart-bucket-row",
-			attr: { tabindex: "0", role: "link" },
+			attr: { tabindex: "-1", role: "link" },
 		});
 		const target = bucketRefToTarget(ref);
 		this.rowTargets.set(row, target);
+		if (ref.path) this.navigableRows.push(row);
 		if (samePreviewTarget(this.pane?.currentTarget(), target)) {
 			row.addClass("is-active");
 		}
@@ -526,6 +696,25 @@ export class ChartBucketModal extends Modal {
 			else previewTarget();
 		});
 		row.addEventListener("keydown", (event) => {
+			if (event.isComposing) return;
+			const targetEl =
+				event.target instanceof HTMLElement ? event.target : null;
+			if (
+				targetEl &&
+				targetEl !== row &&
+				targetEl.closest(
+					'button, input, textarea, select, a, [contenteditable="true"]',
+				)
+			) {
+				return;
+			}
+			const arrow = resolveListArrow(event);
+			if (arrow) {
+				event.preventDefault();
+				event.stopPropagation();
+				this.stepByArrow(row, arrow);
+				return;
+			}
 			if (event.key !== "Enter" && event.key !== " ") return;
 			event.preventDefault();
 			if (!ref.path) return;
