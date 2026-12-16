@@ -5122,8 +5122,17 @@ button.ioto-heatmap-cell:hover {
     color: var(--text-muted);
 }
 
-.ioto-chart-bucket-label {
+.ioto-chart-bucket-text {
+    display: flex;
     flex: 1 1 auto;
+    flex-direction: column;
+    min-width: 0;
+    gap: 2px;
+}
+
+.ioto-chart-bucket-label {
+    flex: 0 0 auto;
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -5131,7 +5140,7 @@ button.ioto-heatmap-cell:hover {
 
 .ioto-chart-bucket-source {
     flex: 0 0 auto;
-    max-width: 40%;
+    max-width: 100%;
     overflow: hidden;
     color: var(--text-muted);
     font-size: var(--font-ui-smaller);

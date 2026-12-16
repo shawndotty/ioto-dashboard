@@ -250,9 +250,8 @@ export class NotePreviewPane {
 	}
 
 	private updateBackButton(): void {
-		const canGoBack = this.stack.length > 1;
-		const label = t(canGoBack ? "NOTE_PREVIEW_BACK" : "NOTE_PREVIEW_CLOSE");
-		setIcon(this.backEl, canGoBack ? "arrow-left" : "x");
+		const label = t("NOTE_PREVIEW_BACK");
+		setIcon(this.backEl, "arrow-left");
 		this.backEl.setAttribute("aria-label", label);
 		this.backEl.setAttribute("title", label);
 	}

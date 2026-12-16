@@ -469,6 +469,8 @@ export class ChartBucketModal extends Modal {
 			setIcon(icon, NON_TASK_ICONS[ref.kind]);
 		}
 
+		const text = row.createDiv({ cls: "ioto-chart-bucket-text" });
+
 		const badgeKey = statusLabelKey(ref.marker);
 		if (badgeKey) {
 			const status = t(badgeKey);
@@ -476,12 +478,13 @@ export class ChartBucketModal extends Modal {
 			row.setAttr("aria-label", `${status}: ${ref.label}`);
 		}
 
-		this.renderLabel(row, ref.label);
+		this.renderLabel(text, ref.label);
 		const source = ref.path ? basename(ref.path) : "";
 		if (source && source !== ref.label) {
-			row.createSpan({
+			text.createSpan({
 				cls: "ioto-chart-bucket-source",
 				text: source,
+				attr: { title: ref.path },
 			});
 		}
 
@@ -531,8 +534,11 @@ export class ChartBucketModal extends Modal {
 		});
 	}
 
-	private renderLabel(row: HTMLElement, text: string): void {
-		const label = row.createSpan({ cls: "ioto-chart-bucket-label" });
+	private renderLabel(host: HTMLElement, text: string): void {
+		const label = host.createSpan({
+			cls: "ioto-chart-bucket-label",
+			attr: { title: text },
+		});
 		for (const segment of splitHighlight(text, this.query)) {
 			if (segment.hit) {
 				label.createEl("mark", { text: segment.text });

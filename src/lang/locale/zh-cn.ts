@@ -1181,7 +1181,6 @@ export default {
 
 	// 笔记聚合弹窗预览面板
 	NOTE_PREVIEW_BACK: "返回",
-	NOTE_PREVIEW_CLOSE: "关闭预览",
 	NOTE_PREVIEW_HINT_PREVIEW_OPEN: "单击预览 · ⌘/Ctrl+单击直接打开",
 	NOTE_PREVIEW_HINT_NOTE_LINK: "单击预览 · ⌘/Ctrl+单击在新标签打开",
 	NOTE_PREVIEW_FILTERED_OUT: "当前条目不在筛选结果中",
