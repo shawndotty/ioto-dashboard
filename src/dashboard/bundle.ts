@@ -8,7 +8,8 @@ import type { QueryDefinition, QueryTarget } from "../query/types";
 import type { CustomFilter } from "../settings";
 import { descendantsOf, normalizePageTree } from "./page-tree";
 import { cloneWithFreshIds, walkComponents } from "./hierarchy";
-import { isQuery, isRecord, toPage, uniqueId } from "./schema";
+import { isRecord, toPage, uniqueId } from "./schema";
+import { toQuery } from "./query-normalize";
 import type {
 	DashboardComponentConfig,
 	DashboardPage,
@@ -328,11 +329,39 @@ export function buildQueryBundle(
 export function buildBackupBundle(ctx: BundleContext): ExportResult {
 	const warnings: string[] = [];
 	const dashboards = ctx.store.dashboards.map(cloneDashboard);
-	const queries = ctx.store.queries.map(clone);
+	const queries: QueryDefinition[] = ctx.store.queries.map(clone);
+	const takenIds = new Set(queries.map((item) => item.id));
+	// `saved:` references live in settings: materialise each as a `user:` snapshot
+	// and rewrite the component references so the backup restores standalone.
+	const materialised = new Map<string, string | null>();
+	for (const dashboard of dashboards) {
+		for (const page of dashboard.pages) {
+			for (const location of walkComponents(page.components)) {
+				const config = location.config;
+				const queryId = config.queryId;
+				if (!queryId.startsWith("saved:")) continue;
+				if (!materialised.has(queryId)) {
+					const resolved = resolveQuery(queryId, ctx, warnings);
+					if (!resolved) {
+						materialised.set(queryId, null);
+					} else {
+						const snapshotId = uniqueId(resolved.id, takenIds);
+						takenIds.add(snapshotId);
+						resolved.id = snapshotId;
+						queries.push(resolved);
+						materialised.set(queryId, snapshotId);
+					}
+				}
+				const mapped = materialised.get(queryId);
+				if (mapped) config.queryId = mapped;
+			}
+		}
+	}
+	const customFilters = collectCustomFilters(queries, ctx, warnings);
 	const result = envelope(
 		"ioto-dashboard-backup",
 		ctx,
-		{ dashboards, queries },
+		{ dashboards, queries, customFilters },
 		{ roots: rootsOf(ctx) },
 		warnings,
 	);
@@ -468,7 +497,9 @@ function readPages(
 
 function readQueries(raw: unknown): QueryDefinition[] {
 	if (!Array.isArray(raw)) return [];
-	return raw.filter(isQuery) as QueryDefinition[];
+	return raw
+		.map(toQuery)
+		.filter((item): item is QueryDefinition => item !== null);
 }
 
 const FILTER_TYPES = new Set(["text", "number", "boolean", "date", "list"]);
@@ -764,7 +795,12 @@ function rewriteQueryPaths(
 ): void {
 	if (!source) return;
 	for (const query of queries) {
-		query.scope.folders = query.scope.folders.map((path) => {
+		const folders = Array.isArray(query.scope.folders)
+			? query.scope.folders.filter(
+					(item): item is string => typeof item === "string",
+				)
+			: [];
+		query.scope.folders = folders.map((path) => {
 			for (const key of ROOT_KEYS) {
 				const origin = source[key];
 				if (!origin) continue;
@@ -845,7 +881,7 @@ function planBackup(
 		pages: [],
 		dashboards,
 		queries: readQueries(envelopeValue.payload.queries).map(clone),
-		customFilters: [],
+		customFilters: readCustomFilters(envelopeValue.payload.customFilters),
 		pageIdMap: {},
 		queryIdMap: {},
 		createdPageIds: [],

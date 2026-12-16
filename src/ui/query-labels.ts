@@ -19,6 +19,10 @@ export function queryDisplayName(query: QueryDefinition): string {
 	return query.nameKey ? t(query.nameKey as LabelKey) : query.name;
 }
 
+function trimmed(value: unknown): string {
+	return typeof value === "string" ? value.trim() : "";
+}
+
 /**
  * Human-readable filter conditions, e.g. `Status: Incomplete · Project: AI`.
  * Task queries always show the status segment so builtins are self-explaining;
@@ -26,16 +30,21 @@ export function queryDisplayName(query: QueryDefinition): string {
  */
 export function queryFilterSummary(query: QueryDefinition): string {
 	const parts: string[] = [];
+	const filters: Partial<FilterState> | undefined = query.filters;
 	if (query.target === "task") {
+		const status =
+			filters?.status === "completed" || filters?.status === "incomplete"
+				? filters.status
+				: "all";
 		parts.push(
-			t("QUERY_SUMMARY_STATUS", [
-				t(STATUS_LABEL_KEYS[query.filters.status]),
-			]),
+			t("QUERY_SUMMARY_STATUS", [t(STATUS_LABEL_KEYS[status])]),
 		);
 	}
-	const { name, project, subject } = query.filters;
-	if (name.trim()) parts.push(t("QUERY_SUMMARY_NAME", [name.trim()]));
-	if (project.trim()) parts.push(t("QUERY_SUMMARY_PROJECT", [project.trim()]));
-	if (subject.trim()) parts.push(t("QUERY_SUMMARY_SUBJECT", [subject.trim()]));
+	const name = trimmed(filters?.name);
+	if (name) parts.push(t("QUERY_SUMMARY_NAME", [name]));
+	const project = trimmed(filters?.project);
+	if (project) parts.push(t("QUERY_SUMMARY_PROJECT", [project]));
+	const subject = trimmed(filters?.subject);
+	if (subject) parts.push(t("QUERY_SUMMARY_SUBJECT", [subject]));
 	return parts.join(" · ");
 }

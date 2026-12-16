@@ -17,20 +17,41 @@ export interface SavedQuerySource {
 	filters: Partial<FilterState>;
 }
 
+const SAVED_CATEGORIES: ReadonlySet<string> = new Set([
+	"Input",
+	"Output",
+	"Outcome",
+	"Tasks",
+	"Notes",
+]);
+
+function savedCategory(value: unknown): SavedQuerySource["category"] {
+	return typeof value === "string" && SAVED_CATEGORIES.has(value)
+		? (value as SavedQuerySource["category"])
+		: "Notes";
+}
+
 export function savedQueryToDefinition(
 	query: SavedQuerySource,
 	roots: FolderRoots,
 ): QueryDefinition {
-	const target: QueryTarget = query.tab === "Tasks" ? "task" : "note";
-	const folders = foldersForCategory(query.category, roots);
+	const source: Partial<SavedQuerySource> =
+		query && typeof query === "object" ? query : {};
+	const category = savedCategory(source.category);
+	const tab = source.tab === "Tasks" ? "Tasks" : "Notes";
+	const target: QueryTarget = tab === "Tasks" ? "task" : "note";
+	const folders = foldersForCategory(category, roots);
 	const filters = savedQueryToFilterState(query);
-	if (query.type && query.type !== "all") {
-		if (target === "note") filters.noteType = [query.type];
-		else filters.taskType = [query.type];
+	const type = typeof source.type === "string" ? source.type : undefined;
+	if (type && type !== "all") {
+		if (target === "note") filters.noteType = [type];
+		else filters.taskType = [type];
 	}
+	const id = typeof source.id === "string" ? source.id : "";
+	const name = typeof source.name === "string" ? source.name : id;
 	return {
-		id: `saved:${query.id}`,
-		name: query.name,
+		id: `saved:${id}`,
+		name,
 		target,
 		scope: { folders, includeSubfolders: true },
 		filters,
@@ -66,10 +87,16 @@ export class QueryRepository {
 		userQueries: QueryDefinition[],
 		roots: FolderRoots,
 	) {
-		this.saved = savedQueries.map((query) =>
-			savedQueryToDefinition(query, roots),
-		);
-		this.user = [...userQueries];
+		const savedList = Array.isArray(savedQueries) ? savedQueries : [];
+		this.saved = savedList
+			.filter(
+				(query) =>
+					query !== null &&
+					typeof query === "object" &&
+					typeof query.id === "string",
+			)
+			.map((query) => savedQueryToDefinition(query, roots));
+		this.user = Array.isArray(userQueries) ? [...userQueries] : [];
 	}
 
 	list(): QueryDefinition[] {

@@ -1,6 +1,7 @@
-import { ItemView, WorkspaceLeaf } from "obsidian";
+import { ItemView, Platform, WorkspaceLeaf } from "obsidian";
 import { CUSTOM_INSPECTOR_VIEW_TYPE } from "../models/constants";
 import type IotoDashboardPlugin from "../main";
+import { resolveInspectorHost } from "../dashboard/inspector-service";
 import { t } from "../lang/helpers";
 import { ConfirmModal } from "../ui/ConfirmModal";
 import {
@@ -110,8 +111,12 @@ export class CustomInspectorView extends ItemView {
 	private renderInspector(): void {
 		if (!this.inspector) return;
 		const service = this.plugin.inspectorService;
-		const snapshot = service.snapshot();
-		const focus = service.consumeFocus();
+		const host = resolveInspectorHost(
+			this.plugin.settings.inspectorHost ?? "auto",
+			Platform.isMobile,
+		);
+		const snapshot = host === "sidebar" ? service.snapshot() : null;
+		const focus = host === "sidebar" ? service.consumeFocus() : null;
 		const state = (snapshot
 			? { ...snapshot, focus }
 			: null) as InspectorPanelState;

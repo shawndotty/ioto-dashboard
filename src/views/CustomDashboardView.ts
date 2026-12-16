@@ -33,6 +33,7 @@ import {
 	saveCanvasToVault,
 } from "../export";
 import { createComponentRegistry } from "../dashboard/components";
+import { dashboardRenderSignature } from "../dashboard/render-signature";
 import { DataHub } from "../dashboard/data-hub";
 import {
 	baseViewChoices,
@@ -314,7 +315,7 @@ export class CustomDashboardView extends ItemView {
 		this.resetShell();
 		await this.loadStore();
 		this.resolveLeafTargets();
-		this.storeSignature = signatureOf(this.store);
+		this.storeSignature = dashboardRenderSignature(this.store);
 
 		this.hub = new DataHub({
 			index: this.plugin.index,
@@ -548,9 +549,9 @@ export class CustomDashboardView extends ItemView {
 	}
 
 	private handleStoreChange(store: DashboardStoreData): void {
-		if (signatureOf(store) === this.storeSignature) return;
+		if (dashboardRenderSignature(store) === this.storeSignature) return;
 		this.store = store;
-		this.storeSignature = signatureOf(store);
+		this.storeSignature = dashboardRenderSignature(store);
 		this.resolveLeafTargets();
 		this.render();
 		this.refreshHeader();
@@ -3361,6 +3362,13 @@ export class CustomDashboardView extends ItemView {
 
 	/** Display-only settings changed: recompute datasets and repaint. */
 	refreshDisplaySettings(): void {
+		if (this.inspectorHost() === "sidebar") {
+			this.destroyInlineInspector();
+			if (this.editMode && !Platform.isMobile) {
+				void this.plugin.revealInspector();
+			}
+		}
+		this.plugin.inspectorService.refresh();
 		this.hub?.refreshNow();
 		this.requestRender();
 	}
@@ -4771,7 +4779,7 @@ export class CustomDashboardView extends ItemView {
 				this.abortInteraction();
 				return;
 			}
-			// Width clamping does not change `signatureOf`; render unconditionally.
+			// Width clamping does not change the render signature; render unconditionally.
 			this.store = result;
 			this.endInteraction();
 			this.render();
@@ -5687,34 +5695,3 @@ function uniqueCopyName(
 	return `${base} ${n}`;
 }
 
-/**
- * Dashboard/page identity, names and the component ids on each page. Component
- * ids catch add/remove/duplicate/cross-page moves; content edits are ignored
- * because the editing leaf re-renders itself.
- */
-function signatureOf(store: DashboardStoreData | null): string {
-	if (!store) return "";
-	const componentSignature = (
-		components: readonly DashboardComponentConfig[],
-	): string =>
-		components
-			.map((component) =>
-				component.children === undefined
-					? component.id
-					: `${component.id}(${componentSignature(component.children)})`,
-			)
-			.join(",");
-	return store.dashboards
-		.map(
-			(dashboard) =>
-				`${dashboard.id}:${dashboard.name}[${dashboard.pages
-					.map(
-						(page) =>
-							`${page.id}:${page.name}(${componentSignature(
-								page.components,
-							)})`,
-					)
-					.join(",")}]`,
-		)
-		.join("|");
-}

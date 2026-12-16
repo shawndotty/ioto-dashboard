@@ -187,3 +187,74 @@ test('applyImport rejects when the target dashboard disappeared', async () => {
 	);
 	assert.equal(host.writes, 0);
 });
+
+test('applyImport replace mode restores queries and merges customFilters by name', async () => {
+	const host = makeHost({
+		[DASHBOARD_STORE_KEY]: storeData({
+			queries: [
+				{
+					id: 'user:old',
+					name: 'Old query',
+					target: 'task',
+					scope: { folders: [], includeSubfolders: true },
+					filters: {},
+				},
+			],
+		}),
+		customFilters: [{ name: 'status', type: 'text', target: 'all' }],
+	});
+	const repo = new DashboardRepository(host);
+
+	const result = await repo.applyImport({
+		...plan(),
+		kind: 'ioto-dashboard-backup',
+		mode: 'replace',
+		pages: [],
+		targetDashboardId: undefined,
+		dashboards: [
+			{
+				id: 'dashboard:backup',
+				name: 'Backup',
+				pages: [
+					{
+						id: 'page:backup',
+						name: 'Backup page',
+						components: [
+							{
+								id: 'component:backup',
+								type: 'task-list',
+								queryId: 'user:backup',
+							},
+						],
+					},
+				],
+			},
+		],
+		queries: [
+			{
+				id: 'user:backup',
+				name: 'Backup query',
+				target: 'task',
+				scope: { folders: [], includeSubfolders: true },
+				filters: {},
+			},
+		],
+		customFilters: [
+			{ name: 'status', type: 'number', target: 'all' },
+			{ name: 'owner', type: 'text', target: 'note' },
+		],
+	});
+
+	assert.equal(host.writes, 1);
+	assert.deepEqual(result.store.queries.map((item) => item.id), [
+		'user:backup',
+	]);
+	assert.deepEqual(
+		result.store.dashboards[0].pages[0].components[0].queryId,
+		'user:backup',
+	);
+	assert.deepEqual(host.data.customFilters, [
+		{ name: 'status', type: 'text', target: 'all' },
+		{ name: 'owner', type: 'text', target: 'note' },
+	]);
+});

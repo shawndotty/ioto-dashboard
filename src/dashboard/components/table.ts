@@ -8,10 +8,7 @@ import {
 	resolveGroupFor,
 	type TableHandle,
 } from "../dataset/views/table";
-import type {
-	ComponentDefinition,
-	ComponentRenderContext,
-} from "../registry";
+import type { ComponentDefinition } from "../registry";
 import type { DashboardComponentConfig } from "../types";
 import { t } from "../../lang/helpers";
 import {
@@ -198,7 +195,8 @@ export const tableComponent: ComponentDefinition = {
 				onStateChange: (patch) => {
 					Object.assign(memory, patch);
 				},
-				hoverLink: ctx.hoverLink,
+				hoverLink: (event, targetEl, linktext, sourcePath) =>
+					ctx.hoverLink?.(event, targetEl, linktext, sourcePath),
 				openLink: (path, line, newTab) => {
 					if (ctx.editMode) return;
 					ctx.openLink?.(path, line, newTab);

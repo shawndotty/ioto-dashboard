@@ -11,12 +11,12 @@ import {
 	walkComponents,
 } from "./hierarchy";
 import {
-	isQuery,
 	isRecord,
 	slugOf,
 	toPage,
 	uniqueId,
 } from "./schema";
+import { toQuery } from "./query-normalize";
 import { MAX_COMPONENT_H, MIN_COMPONENT_W } from "./registry";
 import { containerColumnsOf } from "./style-settings";
 import type {
@@ -85,6 +85,8 @@ export class DashboardRepository {
 	private readonly listeners = new Set<
 		(store: DashboardStoreData) => void
 	>();
+	/** Serialises every load-mutate-persist chain inside this repository. */
+	private writeQueue: Promise<void> = Promise.resolve();
 
 	constructor(
 		private host: DashboardDataHost,
@@ -105,7 +107,8 @@ export class DashboardRepository {
 		const raw = isRecord(data) ? data[DASHBOARD_STORE_KEY] : undefined;
 		if (raw === undefined) {
 			const store = this.defaultStore();
-			await this.save(store);
+			// `persist` (not `save`): `load` may already run inside the write queue.
+			await this.persist(store);
 			return { store, damaged: false };
 		}
 		const store = this.normalize(raw);
@@ -228,12 +231,19 @@ export class DashboardRepository {
 		}
 
 		const queries = Array.isArray(raw.queries)
-			? raw.queries.filter(isQuery)
+			? raw.queries
+					.map(toQuery)
+					.filter(
+						(
+							item,
+						): item is DashboardStoreData["queries"][number] =>
+							item !== null,
+					)
 			: [];
 
 		const store = this.defaultStore();
 		if (dashboards.length === 0) {
-			store.queries = queries as DashboardStoreData["queries"];
+			store.queries = queries;
 			return store;
 		}
 
@@ -248,11 +258,20 @@ export class DashboardRepository {
 
 		store.dashboards = dashboards;
 		store.activeDashboardId = activeDashboardId;
-		store.queries = queries as DashboardStoreData["queries"];
+		store.queries = queries;
 		return store;
 	}
 
-	async save(store: DashboardStoreData): Promise<void> {
+	private enqueue<T>(task: () => Promise<T>): Promise<T> {
+		const run = this.writeQueue.then(task);
+		this.writeQueue = run.then(
+			() => undefined,
+			() => undefined,
+		);
+		return run;
+	}
+
+	private async persist(store: DashboardStoreData): Promise<void> {
 		const payload: DashboardStoreData = {
 			...store,
 			schemaVersion: DASHBOARD_SCHEMA_VERSION,
@@ -261,6 +280,10 @@ export class DashboardRepository {
 			data[DASHBOARD_STORE_KEY] = payload;
 		});
 		this.notify(payload);
+	}
+
+	async save(store: DashboardStoreData): Promise<void> {
+		return this.enqueue(() => this.persist(store));
 	}
 
 	/** Fires once after every successful write (single notification point). */
@@ -284,11 +307,15 @@ export class DashboardRepository {
 	private async mutate(
 		mutate: (store: DashboardStoreData) => void,
 	): Promise<DashboardStoreData> {
-		const { store, damaged } = await this.load();
-		if (damaged) return store;
-		mutate(store);
-		await this.save(store);
-		return store;
+		return this.enqueue(async () => {
+			const { store, damaged } = await this.load();
+			if (damaged) return store;
+			const before = JSON.stringify(store);
+			mutate(store);
+			if (JSON.stringify(store) === before) return store;
+			await this.persist(store);
+			return store;
+		});
 	}
 
 	private findPage(
@@ -1017,66 +1044,69 @@ export class DashboardRepository {
 		store: DashboardStoreData;
 		customFilters?: CustomFilter[];
 	}> {
-		const { store, damaged } = await this.load();
-		if (damaged) {
-			throw new ImportApplyError(
-				"damaged",
-				"Dashboard data is damaged; import was not applied.",
-			);
-		}
-		const next = structuredClone(store);
-
-		if (plan.mode === "replace") {
-			if (plan.dashboards.length === 0) {
+		return this.enqueue(async () => {
+			const { store, damaged } = await this.load();
+			if (damaged) {
 				throw new ImportApplyError(
-					"empty-backup",
-					"Backup contains no dashboards.",
+					"damaged",
+					"Dashboard data is damaged; import was not applied.",
 				);
 			}
-			next.dashboards = plan.dashboards;
-			next.activeDashboardId = plan.dashboards[0]?.id;
-		} else {
-			next.queries.push(...plan.queries);
-			next.dashboards.push(...plan.dashboards);
-			if (plan.pages.length > 0) {
-				const dashboardId =
-					plan.targetDashboardId ?? next.activeDashboardId;
-				const dashboard = next.dashboards.find(
-					(item) => item.id === dashboardId,
-				);
-				if (!dashboard) {
+			const next = structuredClone(store);
+
+			if (plan.mode === "replace") {
+				if (plan.dashboards.length === 0) {
 					throw new ImportApplyError(
-						"missing-target",
-						"Target dashboard no longer exists.",
+						"empty-backup",
+						"Backup contains no dashboards.",
 					);
 				}
-				dashboard.pages = normalizePageTree([
-					...dashboard.pages,
-					...plan.pages,
-				]);
-			}
-		}
-		next.schemaVersion = DASHBOARD_SCHEMA_VERSION;
-
-		let mergedFilters: CustomFilter[] | undefined;
-		await this.host.updateData((data) => {
-			data[DASHBOARD_STORE_KEY] = next;
-			if (plan.customFilters.length > 0) {
-				const existing = Array.isArray(data.customFilters)
-					? (data.customFilters as CustomFilter[])
-					: [];
-				const names = new Set(existing.map((item) => item.name));
-				const additions = plan.customFilters.filter(
-					(item) => !names.has(item.name),
-				);
-				if (additions.length > 0) {
-					mergedFilters = [...existing, ...additions];
-					data.customFilters = mergedFilters;
+				next.dashboards = plan.dashboards;
+				next.queries = structuredClone(plan.queries);
+				next.activeDashboardId = plan.dashboards[0]?.id;
+			} else {
+				next.queries.push(...plan.queries);
+				next.dashboards.push(...plan.dashboards);
+				if (plan.pages.length > 0) {
+					const dashboardId =
+						plan.targetDashboardId ?? next.activeDashboardId;
+					const dashboard = next.dashboards.find(
+						(item) => item.id === dashboardId,
+					);
+					if (!dashboard) {
+						throw new ImportApplyError(
+							"missing-target",
+							"Target dashboard no longer exists.",
+						);
+					}
+					dashboard.pages = normalizePageTree([
+						...dashboard.pages,
+						...plan.pages,
+					]);
 				}
 			}
+			next.schemaVersion = DASHBOARD_SCHEMA_VERSION;
+
+			let mergedFilters: CustomFilter[] | undefined;
+			await this.host.updateData((data) => {
+				data[DASHBOARD_STORE_KEY] = next;
+				if (plan.customFilters.length > 0) {
+					const existing = Array.isArray(data.customFilters)
+						? (data.customFilters as CustomFilter[])
+						: [];
+					const names = new Set(existing.map((item) => item.name));
+					const additions = plan.customFilters.filter(
+						(item) => !names.has(item.name),
+					);
+					if (additions.length > 0) {
+						mergedFilters = [...existing, ...additions];
+						data.customFilters = mergedFilters;
+					}
+				}
+			});
+			this.notify(next);
+			return { store: next, customFilters: mergedFilters };
 		});
-		this.notify(next);
-		return { store: next, customFilters: mergedFilters };
 	}
 
 	exportJson(store: DashboardStoreData): string {

@@ -254,6 +254,7 @@ export class DashboardSettingTab extends PluginSettingTab {
 							| "sidebar"
 							| "inline";
 						await this.plugin.saveSettings();
+						this.plugin.refreshDisplayDependentViews();
 					}),
 			);
 

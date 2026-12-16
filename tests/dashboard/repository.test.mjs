@@ -48,7 +48,20 @@ function query(overrides = {}) {
 		name: 'My query',
 		target: 'task',
 		scope: { folders: [], includeSubfolders: true },
-		filters: {},
+		filters: {
+			name: '',
+			project: '',
+			subject: '',
+			dateType: 'created',
+			dateStart: '',
+			dateEnd: '',
+			datePreset: 'all',
+			status: 'all',
+			fileStatus: '',
+			taskType: [],
+			noteType: [],
+			custom: {},
+		},
 		...overrides,
 	};
 }
@@ -735,30 +748,44 @@ test('moveComponent reorders within a page and clamps the target index', async (
 	]);
 });
 
-test('moveComponent keeps the store intact for unknown ids but still writes once', async () => {
+test('moveComponent skips writes and notifications for unknown ids and no-op moves', async () => {
 	const host = v4({}, [
 		dashboard({
 			id: DEFAULT_DASHBOARD_ID,
 			pages: [
 				page({
 					id: DEFAULT_PAGE_ID,
-					components: [component({ id: 'component:a' })],
+					components: [
+						component({ id: 'component:a' }),
+						component({ id: 'component:b' }),
+					],
 				}),
 			],
 		}),
 	]);
 	const repository = new DashboardRepository(host);
+	let notified = 0;
+	repository.onChange(() => {
+		notified++;
+	});
 	const writesBefore = host.writes;
 
 	await repository.moveComponent(DEFAULT_PAGE_ID, 'component:missing', 0);
 	await repository.moveComponent('page:missing', 'component:a', 0);
+	await repository.moveComponent(DEFAULT_PAGE_ID, 'component:a', 0);
 
+	assert.equal(host.writes, writesBefore);
+	assert.equal(notified, 0);
+
+	await repository.moveComponent(DEFAULT_PAGE_ID, 'component:a', 1);
+
+	assert.equal(host.writes, writesBefore + 1);
+	assert.equal(notified, 1);
 	const { store } = await repository.load();
 	assert.deepEqual(
 		store.dashboards[0].pages[0].components.map((item) => item.id),
-		['component:a'],
+		['component:b', 'component:a'],
 	);
-	assert.equal(host.writes, writesBefore + 2);
 });
 
 test('transferComponent moves a component across pages and keeps every field', async () => {
@@ -947,7 +974,7 @@ test('transferComponent refuses same-page, unknown ids and id collisions', async
 	assert.equal(store.dashboards[0].lastPageId, 'page:one');
 	assert.equal(store.activeDashboardId, DEFAULT_DASHBOARD_ID);
 	assert.equal(store.schemaVersion, DASHBOARD_SCHEMA_VERSION);
-	assert.ok(host.writes > writesBefore);
+	assert.equal(host.writes, writesBefore);
 });
 
 test('transferComponent cannot collide when the target page already has the id', async () => {
@@ -1298,7 +1325,7 @@ test('duplicateComponent only overrides the title when one is provided', async (
 	assert.equal('title' in byId(untitled.componentId), false);
 });
 
-test('duplicateComponent returns null for unknown ids but still writes once', async () => {
+test('duplicateComponent returns null for unknown ids without writing', async () => {
 	const host = v4({}, [
 		dashboard({
 			id: DEFAULT_DASHBOARD_ID,
@@ -1324,12 +1351,12 @@ test('duplicateComponent returns null for unknown ids but still writes once', as
 
 	assert.equal(missingComponent, null);
 	assert.equal(missingPage, null);
+	assert.equal(host.writes, writesBefore);
 	const { store } = await repository.load();
 	assert.deepEqual(
 		store.dashboards[0].pages[0].components.map((item) => item.id),
 		['component:a'],
 	);
-	assert.equal(host.writes, writesBefore + 2);
 });
 
 test('duplicatePage inserts a copy right after the source and returns its id', async () => {
@@ -1500,7 +1527,7 @@ test('duplicatePage keeps the source name unless a non-blank name is given', asy
 	assert.equal(nameOf(blank), 'Page 1');
 });
 
-test('duplicatePage returns null for unknown ids but still writes once', async () => {
+test('duplicatePage returns null for unknown ids without writing', async () => {
 	const host = v4({}, [
 		dashboard({
 			id: DEFAULT_DASHBOARD_ID,
@@ -1514,12 +1541,12 @@ test('duplicatePage returns null for unknown ids but still writes once', async (
 	const result = await repository.duplicatePage('page:missing');
 
 	assert.equal(result, null);
+	assert.equal(host.writes, writesBefore);
 	const { store } = await repository.load();
 	assert.deepEqual(
 		store.dashboards[0].pages.map((item) => item.id),
 		[DEFAULT_PAGE_ID],
 	);
-	assert.equal(host.writes, writesBefore + 1);
 });
 
 test('findDashboardForPage resolves the owning dashboard', async () => {
@@ -2148,4 +2175,170 @@ test('updatePageLayout rescales page cards and leaves container children alone',
 	assert.equal(shell.h, 23);
 	assert.equal(shell.children[0].y, 1);
 	assert.equal(shell.children[0].h, 2);
+});
+
+test('concurrent mutations serialise so neither update is lost', async () => {
+	const host = v4({}, [
+		dashboard({
+			id: DEFAULT_DASHBOARD_ID,
+			pages: [
+				page({
+					id: DEFAULT_PAGE_ID,
+					components: [component({ id: 'component:a', title: 'old' })],
+				}),
+			],
+		}),
+	]);
+	const repository = new DashboardRepository(host);
+	await repository.load();
+	const writesBefore = host.writes;
+	let notified = 0;
+	repository.onChange(() => {
+		notified++;
+	});
+
+	await Promise.all([
+		repository.updateComponent(DEFAULT_PAGE_ID, 'component:a', {
+			title: 'first',
+		}),
+		repository.updateComponent(DEFAULT_PAGE_ID, 'component:a', {
+			limit: 42,
+		}),
+	]);
+
+	assert.equal(host.writes, writesBefore + 2);
+	assert.equal(notified, 2);
+	const { store } = await repository.load();
+	const saved = store.dashboards[0].pages[0].components[0];
+	assert.equal(saved.title, 'first');
+	assert.equal(saved.limit, 42);
+});
+
+test('a failed mutation does not block later queued mutations', async () => {
+	const initial = v4({}, [
+		dashboard({
+			id: DEFAULT_DASHBOARD_ID,
+			pages: [
+				page({
+					id: DEFAULT_PAGE_ID,
+					components: [component({ id: 'component:a' })],
+				}),
+			],
+		}),
+	]);
+	let failNextWrite = true;
+	const host = {
+		...initial,
+		writes: 0,
+		updateData: async (mutate) => {
+			if (failNextWrite) {
+				failNextWrite = false;
+				throw new Error('disk full');
+			}
+			host.writes++;
+			mutate(host.data);
+		},
+	};
+	const repository = new DashboardRepository(host);
+	await repository.load();
+
+	await assert.rejects(() =>
+		repository.updateComponent(DEFAULT_PAGE_ID, 'component:a', {
+			title: 'lost',
+		}),
+	);
+	await repository.updateComponent(DEFAULT_PAGE_ID, 'component:a', {
+		title: 'kept',
+	});
+
+	const { store } = await repository.load();
+	assert.equal(store.dashboards[0].pages[0].components[0].title, 'kept');
+});
+
+test('concurrent mutate and applyImport both land', async () => {
+	const host = v4({}, [
+		dashboard({
+			id: DEFAULT_DASHBOARD_ID,
+			pages: [
+				page({
+					id: DEFAULT_PAGE_ID,
+					components: [component({ id: 'component:a' })],
+				}),
+			],
+		}),
+	]);
+	const repository = new DashboardRepository(host);
+
+	await Promise.all([
+		repository.updateComponent(DEFAULT_PAGE_ID, 'component:a', {
+			title: 'edited',
+		}),
+		repository.applyImport({
+			kind: 'ioto-dashboard-page',
+			mode: 'append',
+			targetDashboardId: DEFAULT_DASHBOARD_ID,
+			pages: [
+				page({
+					id: 'page:import-1',
+					name: 'Imported',
+					components: [
+						component({
+							id: 'component:import-1',
+							queryId: 'user:import-1',
+						}),
+					],
+				}),
+			],
+			dashboards: [],
+			queries: [query({ id: 'user:import-1', name: 'Imported' })],
+			customFilters: [],
+			pageIdMap: {},
+			queryIdMap: {},
+			createdPageIds: ['page:import-1'],
+			warnings: [],
+		}),
+	]);
+
+	const { store } = await repository.load();
+	assert.equal(store.dashboards[0].pages[0].components[0].title, 'edited');
+	assert.deepEqual(
+		store.dashboards[0].pages.map((item) => item.id),
+		[DEFAULT_PAGE_ID, 'page:import-1'],
+	);
+	assert.deepEqual(
+		store.queries.map((item) => item.id),
+		['user:import-1'],
+	);
+});
+
+test('no-op mutations neither write nor notify', async () => {
+	const host = v4({}, [
+		dashboard({
+			id: DEFAULT_DASHBOARD_ID,
+			pages: [
+				page({
+					id: DEFAULT_PAGE_ID,
+					components: [component({ id: 'component:a' })],
+				}),
+			],
+		}),
+	]);
+	const repository = new DashboardRepository(host);
+	let notified = 0;
+	repository.onChange(() => {
+		notified++;
+	});
+	const writesBefore = host.writes;
+
+	await repository.updateComponent(DEFAULT_PAGE_ID, 'component:missing', {
+		title: 'x',
+	});
+	await repository.updateComponent('page:missing', 'component:a', {
+		title: 'x',
+	});
+	await repository.setActiveDashboard(DEFAULT_DASHBOARD_ID);
+	await repository.setLastPage(DEFAULT_DASHBOARD_ID, 'page:missing');
+
+	assert.equal(host.writes, writesBefore);
+	assert.equal(notified, 0);
 });

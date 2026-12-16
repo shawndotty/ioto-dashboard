@@ -419,3 +419,89 @@ test('mergeCustomFilters keeps existing definitions', () => {
 		{ name: 'owner', type: 'text', target: 'note' },
 	]);
 });
+
+test('buildBackupBundle materialises saved references and customFilters', () => {
+	const ctx = context();
+	ctx.settings.customFilters = [
+		{ name: 'status', type: 'text', target: 'all' },
+	];
+	ctx.settings.savedQueries = [
+		{
+			id: 'sq1',
+			name: 'Saved notes',
+			category: 'Input',
+			tab: 'Notes',
+			filters: { custom: { status: 'done' } },
+		},
+	];
+	ctx.store.dashboards[0].pages[0].components = [
+		component({ queryId: 'saved:sq1' }),
+	];
+
+	const envelope = buildBackupBundle(ctx).envelope;
+	const snapshot = envelope.payload.queries.find(
+		(item) => item.id === 'user:sq1',
+	);
+	assert.ok(snapshot);
+	assert.ok(snapshot.name.includes('Saved notes'));
+	assert.equal(
+		envelope.payload.dashboards[0].pages[0].components[0].queryId,
+		'user:sq1',
+	);
+	assert.deepEqual(envelope.payload.customFilters, [
+		{ name: 'status', type: 'text', target: 'all' },
+	]);
+});
+
+test('buildBackupBundle picks a fresh snapshot id when user:sq1 already exists', () => {
+	const ctx = context();
+	ctx.store.queries = [userQuery({ id: 'user:sq1', name: 'Existing' })];
+	ctx.store.dashboards[0].pages[0].components = [
+		component({ queryId: 'saved:sq1' }),
+	];
+
+	const envelope = buildBackupBundle(ctx).envelope;
+	const existing = envelope.payload.queries.find(
+		(item) => item.id === 'user:sq1',
+	);
+	assert.equal(existing.name, 'Existing');
+	const snapshot = envelope.payload.queries.find((item) =>
+		item.name.includes('Saved notes'),
+	);
+	assert.ok(snapshot);
+	assert.notEqual(snapshot.id, 'user:sq1');
+	assert.equal(
+		envelope.payload.dashboards[0].pages[0].components[0].queryId,
+		snapshot.id,
+	);
+});
+
+test('planImport keeps queries and customFilters of a backup envelope', () => {
+	const ctx = context();
+	ctx.settings.customFilters = [
+		{ name: 'status', type: 'text', target: 'all' },
+	];
+	ctx.settings.savedQueries = [
+		{
+			id: 'sq1',
+			name: 'Saved notes',
+			category: 'Input',
+			tab: 'Notes',
+			filters: { custom: { status: 'done' } },
+		},
+	];
+	ctx.store.dashboards[0].pages[0].components = [
+		component({ queryId: 'saved:sq1' }),
+	];
+	const envelope = roundtrip(buildBackupBundle(ctx));
+
+	const plan = planImport(envelope, {
+		store: store({ dashboards: [] }),
+		settings: ctx.settings,
+	});
+	assert.equal(plan.mode, 'replace');
+	assert.ok(plan.queries.some((item) => item.id === 'user:sq1'));
+	assert.deepEqual(plan.customFilters, [
+		{ name: 'status', type: 'text', target: 'all' },
+	]);
+});

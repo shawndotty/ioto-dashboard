@@ -17,6 +17,10 @@ import {
 	IotoDashboardSettings,
 	DashboardSettingTab,
 } from "./settings";
+import {
+	indexConfigFingerprint,
+	normalizeSettings,
+} from "./settings-normalize";
 
 import { IotoSettingsService } from "./services/ioto-settings-services";
 import { AiRunsSource } from "./services/ai-runs-source";
@@ -57,6 +61,7 @@ export default class IotoDashboardPlugin extends Plugin {
 	aiRunsSource: AiRunsSource;
 	aiScheduleSource: AiScheduleSource;
 	private indexRebuildTimer: number | null = null;
+	private indexFingerprint = "";
 	/** Set in `onunload`; deferred `onLayoutReady` callbacks must bail out. */
 	private unloaded = false;
 	/**
@@ -443,6 +448,10 @@ export default class IotoDashboardPlugin extends Plugin {
 			window.clearTimeout(this.dashboardCommandTimer);
 			this.dashboardCommandTimer = null;
 		}
+		if (this.indexRebuildTimer !== null) {
+			window.clearTimeout(this.indexRebuildTimer);
+			this.indexRebuildTimer = null;
+		}
 		restoreMacWindowButtons();
 		window.activeDocument
 			.querySelectorAll(".ioto-dashboard-modal.is-frame-buttons-hidden")
@@ -789,23 +798,18 @@ export default class IotoDashboardPlugin extends Plugin {
 			loadedData !== undefined
 				? loadedData
 				: ((await this.loadData()) as Record<string, unknown> | null);
-		const settings: IotoDashboardSettings = { ...DEFAULT_SETTINGS };
-		if (data) {
-			for (const key of Object.keys(
-				DEFAULT_SETTINGS,
-			) as Array<keyof IotoDashboardSettings>) {
-				if (data[key] !== undefined) {
-					(settings as unknown as Record<string, unknown>)[key] =
-						data[key];
-				}
-			}
-			settings.modalLayout =
-				settings.modalLayout === "card" ? "card" : "list";
-		} else {
-			// No data.json yet: let each modal apply its own default layout.
-			delete settings.modalLayout;
+		const normalized = normalizeSettings(data);
+		this.settings = normalized.settings;
+		if (data && normalized.repaired.length > 0) {
+			console.warn(
+				"IOTO Dashboard: repaired settings:",
+				normalized.repaired.join(", "),
+			);
 		}
-		this.settings = settings;
+		if (!data) {
+			// No data.json yet: let each modal apply its own default layout.
+			delete this.settings.modalLayout;
+		}
 
 		if (!data) {
 			const iotoSettingsService = new IotoSettingsService(this.app);
@@ -847,6 +851,7 @@ export default class IotoDashboardPlugin extends Plugin {
 				);
 			}
 		}
+		this.indexFingerprint = indexConfigFingerprint(this.settings);
 	}
 
 	async saveSettings() {
@@ -862,7 +867,11 @@ export default class IotoDashboardPlugin extends Plugin {
 			data.modalLayout = this.settings.modalLayout;
 			data.inspectorHost = this.settings.inspectorHost;
 		});
-		this.scheduleIndexRebuild();
+		const fingerprint = indexConfigFingerprint(this.settings);
+		if (fingerprint !== this.indexFingerprint) {
+			this.indexFingerprint = fingerprint;
+			this.scheduleIndexRebuild();
+		}
 	}
 
 	/**
