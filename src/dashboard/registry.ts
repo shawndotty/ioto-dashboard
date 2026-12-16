@@ -21,6 +21,7 @@ import type { TimelineSourceRef } from "./dataset/timeline";
 import type { DashboardComponentConfig } from "./types";
 import type { AiRunsSnapshot } from "../services/ai-runs-source";
 import type { ScheduleBoard } from "../services/ai-schedule-source";
+import { t } from "../lang/helpers";
 
 export type ComponentStatus = "loading" | "ready" | "empty" | "error";
 
@@ -539,7 +540,7 @@ export class ComponentRegistry {
 	placeholder(el: HTMLElement, type: string): void {
 		el.createDiv({
 			cls: "ioto-dashboard-card-placeholder",
-			text: `Unknown component: ${type}`,
+			text: t("COMPONENT_UNKNOWN_PLACEHOLDER", [type]),
 		});
 	}
 }

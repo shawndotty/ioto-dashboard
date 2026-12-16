@@ -292,6 +292,15 @@ export class DashboardTransfer {
 		new TransferImportModal(this.plugin.app, {
 			defaultFolder: DEFAULT_TRANSFER_FOLDER,
 			requireConfirm: options.requireConfirm,
+			currentCounts: () => {
+				const store = this.plugin.getDashboardStore();
+				return {
+					dashboards: store?.dashboards.length ?? 0,
+					queries: store?.queries.length ?? 0,
+					customFilters:
+						this.plugin.settings.customFilters.length,
+				};
+			},
 			plan: (text) => {
 				const parsed = parseBundle(text);
 				if (!parsed.ok || !parsed.envelope) {

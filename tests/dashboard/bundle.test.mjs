@@ -505,3 +505,138 @@ test('planImport keeps queries and customFilters of a backup envelope', () => {
 		{ name: 'status', type: 'text', target: 'all' },
 	]);
 });
+
+test('planImport warns on equivalent existing query but still writes a copy', () => {
+	const ctx = context();
+	ctx.store.queries = [userQuery()];
+	ctx.store.dashboards[0].pages[0].components = [
+		component({ queryId: 'user:1' }),
+	];
+	const envelope = buildPageBundle(ctx, 'dashboard:1', 'page:1').envelope;
+	const target = store({
+		queries: [
+			userQuery({
+				id: 'user:existing',
+				name: 'Existing query',
+			}),
+		],
+	});
+
+	const plan = planImport(envelope, {
+		store: target,
+		settings: context().settings,
+	});
+	const duplicate = plan.warnings.find(
+		(item) => item.code === 'query.duplicate',
+	);
+	assert.ok(duplicate);
+	assert.equal(duplicate.level, 'warn');
+	assert.ok(duplicate.message.includes('My task query'));
+	assert.ok(duplicate.message.includes('Existing query'));
+	assert.equal(plan.queries.length, 1);
+	assert.notEqual(plan.queries[0].id, 'user:existing');
+	assert.ok(plan.queries[0].id.startsWith('user:import-'));
+});
+
+test('planImport warns on same query name even when filters differ', () => {
+	const ctx = context();
+	ctx.store.queries = [userQuery({ filters: { project: 'A' } })];
+	ctx.store.dashboards[0].pages[0].components = [
+		component({ queryId: 'user:1' }),
+	];
+	const envelope = buildPageBundle(ctx, 'dashboard:1', 'page:1').envelope;
+	const target = store({
+		queries: [
+			userQuery({
+				id: 'user:existing',
+				name: 'My task query',
+				filters: { project: 'B' },
+			}),
+		],
+	});
+
+	const plan = planImport(envelope, {
+		store: target,
+		settings: context().settings,
+	});
+	const duplicate = plan.warnings.find(
+		(item) => item.code === 'query.duplicate',
+	);
+	assert.ok(duplicate);
+	assert.ok(duplicate.message.includes('My task query'));
+	assert.equal(plan.queries.length, 1);
+});
+
+test('planImport has no duplicate warning for unrelated query', () => {
+	const ctx = context();
+	ctx.store.queries = [userQuery({ filters: { project: 'A' } })];
+	ctx.store.dashboards[0].pages[0].components = [
+		component({ queryId: 'user:1' }),
+	];
+	const envelope = buildPageBundle(ctx, 'dashboard:1', 'page:1').envelope;
+	const target = store({
+		queries: [
+			userQuery({
+				id: 'user:existing',
+				name: 'Unrelated',
+				filters: { project: 'B' },
+			}),
+		],
+	});
+
+	const plan = planImport(envelope, {
+		store: target,
+		settings: context().settings,
+	});
+	assert.equal(
+		plan.warnings.filter((item) => item.code === 'query.duplicate').length,
+		0,
+	);
+});
+
+test('planImport warns when two queries inside the package are equivalent', () => {
+	const ctx = context();
+	const envelope = buildPageBundle(
+		ctx,
+		'dashboard:1',
+		'page:1',
+	).envelope;
+	envelope.payload.queries = [
+		userQuery({ id: 'user:1', name: 'First' }),
+		userQuery({ id: 'user:2', name: 'Second' }),
+	];
+
+	const plan = planImport(envelope, {
+		store: store(),
+		settings: ctx.settings,
+	});
+	const duplicates = plan.warnings.filter(
+		(item) => item.code === 'query.duplicate',
+	);
+	assert.equal(duplicates.length, 1);
+	assert.ok(duplicates[0].message.includes('Second'));
+	assert.ok(duplicates[0].message.includes('First'));
+	assert.equal(plan.queries.length, 2);
+});
+
+test('planImport fills a default page for a dashboard bundle with no pages', () => {
+	const ctx = context();
+	const envelope = buildDashboardBundle(ctx, 'dashboard:1').envelope;
+	envelope.payload.dashboard.pages = [];
+
+	const plan = planImport(envelope, {
+		store: store({ dashboards: [] }),
+		settings: ctx.settings,
+	});
+	assert.equal(plan.dashboards.length, 1);
+	const dashboard = plan.dashboards[0];
+	assert.equal(dashboard.pages.length, 1);
+	assert.ok(dashboard.pages[0].id.startsWith('page:default-'));
+	assert.equal(dashboard.pages[0].name, 'Page 1');
+	const warning = plan.warnings.find(
+		(item) => item.code === 'dashboard.pages-empty',
+	);
+	assert.ok(warning);
+	assert.equal(warning.level, 'info');
+	assert.ok(warning.message.includes('Main'));
+});

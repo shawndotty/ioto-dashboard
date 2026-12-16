@@ -13,7 +13,6 @@ import {
 } from "./models/constants";
 import { t } from "./lang/helpers";
 import {
-	DEFAULT_SETTINGS,
 	IotoDashboardSettings,
 	DashboardSettingTab,
 } from "./settings";
@@ -21,6 +20,7 @@ import {
 	indexConfigFingerprint,
 	normalizeSettings,
 } from "./settings-normalize";
+import { seedFoldersFromIotoSettings } from "./settings-seed";
 
 import { IotoSettingsService } from "./services/ioto-settings-services";
 import { AiRunsSource } from "./services/ai-runs-source";
@@ -64,6 +64,9 @@ export default class IotoDashboardPlugin extends Plugin {
 	private indexFingerprint = "";
 	/** Set in `onunload`; deferred `onLayoutReady` callbacks must bail out. */
 	private unloaded = false;
+	/** True on a fresh install (no `data.json`): seed folders once layout is ready. */
+	private pendingSeedFolders = false;
+	private seedRetryTimer: number | null = null;
 	/**
 	 * Read-once snapshot of `data.json` taken in `onload`, reused by the
 	 * repository/view read paths. Cleared on the first write so a stale copy
@@ -114,6 +117,7 @@ export default class IotoDashboardPlugin extends Plugin {
 			{
 				defaultDashboardName: () =>
 					t("DASHBOARD_DEFAULT_NAME", ["1"]),
+				defaultPageName: () => t("PAGE_DEFAULT_NAME", ["1"]),
 			},
 		);
 		this.dashboardStore = (await this.dashboardRepository.load(startupData))
@@ -180,6 +184,7 @@ export default class IotoDashboardPlugin extends Plugin {
 			if (this.unloaded) return;
 			this.index.attach();
 			this.register(() => this.index.detach());
+			void this.seedFoldersFromIotoSettings();
 			this.registerEvent(
 				this.app.vault.on("modify", (file) => {
 					if (this.aiRunsSource.matchesPath(file.path)) {
@@ -451,6 +456,10 @@ export default class IotoDashboardPlugin extends Plugin {
 		if (this.indexRebuildTimer !== null) {
 			window.clearTimeout(this.indexRebuildTimer);
 			this.indexRebuildTimer = null;
+		}
+		if (this.seedRetryTimer !== null) {
+			window.clearTimeout(this.seedRetryTimer);
+			this.seedRetryTimer = null;
 		}
 		restoreMacWindowButtons();
 		window.activeDocument
@@ -809,49 +818,72 @@ export default class IotoDashboardPlugin extends Plugin {
 		if (!data) {
 			// No data.json yet: let each modal apply its own default layout.
 			delete this.settings.modalLayout;
-		}
-
-		if (!data) {
-			const iotoSettingsService = new IotoSettingsService(this.app);
-
-			try {
-				// 统一获取 IOTO 设置，避免重复调用
-				if (iotoSettingsService.isAvailable()) {
-					const iotoSettings = iotoSettingsService.getSettings();
-					const base = iotoSettings?.extraFolder;
-					if (base) {
-						const paths = {
-							inputFolder:
-								iotoSettings.inputFolder ||
-								DEFAULT_SETTINGS.inputFolder,
-							outputFolder:
-								iotoSettings.outputFolder ||
-								DEFAULT_SETTINGS.outputFolder,
-							taskFolder:
-								iotoSettings.taskFolder ||
-								DEFAULT_SETTINGS.taskFolder,
-							outcomeFolder:
-								iotoSettings.outcomeFolder ||
-								DEFAULT_SETTINGS.outcomeFolder,
-						} as const;
-
-						(
-							Object.keys(paths) as Array<keyof typeof paths>
-						).forEach((key) => {
-							if (!this.settings[key]) {
-								this.settings[key] = paths[key];
-							}
-						});
-					}
-				}
-			} catch (error) {
-				console.warn(
-					"IOTO Dashboard: Failed to load IOTO Settings",
-					error,
-				);
-			}
+			// Fresh install: folder paths are seeded from `ioto-settings` once the
+			// layout is ready (the upstream plugin may not be loaded yet in `onload`).
+			this.pendingSeedFolders = true;
 		}
 		this.indexFingerprint = indexConfigFingerprint(this.settings);
+	}
+
+	/**
+	 * First-install folder seeding. Runs once on `onLayoutReady`; if
+	 * `ioto-settings` is unavailable or has no paths yet, retries once after 1s
+	 * and otherwise keeps the defaults without blocking startup.
+	 */
+	private async seedFoldersFromIotoSettings(retried = false): Promise<void> {
+		if (!this.pendingSeedFolders || this.unloaded) return;
+		const iotoSettings = new IotoSettingsService(this.app).getSettings();
+		const seeded = seedFoldersFromIotoSettings(iotoSettings, {
+			overwrite: false,
+			presentKeys: [],
+		});
+		if (Object.keys(seeded).length === 0) {
+			if (retried) {
+				this.pendingSeedFolders = false;
+				console.warn(
+					"IOTO Dashboard: ioto-settings unavailable or has no folder paths; keeping default folders.",
+				);
+				return;
+			}
+			this.seedRetryTimer = window.setTimeout(() => {
+				this.seedRetryTimer = null;
+				void this.seedFoldersFromIotoSettings(true);
+			}, 1000);
+			return;
+		}
+		this.pendingSeedFolders = false;
+		Object.assign(this.settings, seeded);
+		try {
+			await this.saveSettings();
+		} catch (error) {
+			console.warn(
+				"IOTO Dashboard: failed to persist seeded folder paths",
+				error,
+			);
+		}
+	}
+
+	/**
+	 * Manual re-import for the settings tab: overwrites all four folder paths
+	 * with the current `ioto-settings` values and persists them.
+	 */
+	async reimportFoldersFromIotoSettings(): Promise<{
+		updated: boolean;
+		reason?: "unavailable" | "no-paths";
+	}> {
+		const service = new IotoSettingsService(this.app);
+		if (!service.isAvailable()) {
+			return { updated: false, reason: "unavailable" };
+		}
+		const seeded = seedFoldersFromIotoSettings(service.getSettings(), {
+			overwrite: true,
+		});
+		if (Object.keys(seeded).length === 0) {
+			return { updated: false, reason: "no-paths" };
+		}
+		Object.assign(this.settings, seeded);
+		await this.saveSettings();
+		return { updated: true };
 	}
 
 	async saveSettings() {

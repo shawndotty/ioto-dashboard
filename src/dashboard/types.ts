@@ -1,6 +1,7 @@
 import type { CountBasis } from "../metrics/types";
 import type { MeasureId, ViewId } from "./dataset/types";
 import type { QueryDefinition } from "../query/types";
+import { t } from "../lang/helpers";
 
 export const DASHBOARD_SCHEMA_VERSION = 7;
 export const DASHBOARD_STORE_KEY = "dashboardStore";
@@ -77,7 +78,7 @@ export function createDefaultStore(defaultName = "Dashboard 1"): DashboardStoreD
 				pages: [
 					{
 						id: DEFAULT_PAGE_ID,
-						name: "Page 1",
+						name: t("PAGE_DEFAULT_NAME", ["1"]),
 						components: [],
 					},
 				],

@@ -4,6 +4,11 @@ import type { BundleEnvelope, ImportPlan } from "../dashboard/bundle";
 import { applyDescription, hasImportErrors } from "../dashboard/bundle";
 import { applyModalShell } from "./modal-shell";
 import { ConfirmModal } from "./ConfirmModal";
+import {
+	restoreConfirmDetails,
+	type TransferCounts,
+} from "../dashboard/transfer-details";
+import { ImportApplyError } from "../dashboard/repository";
 
 export interface ExportModalOptions {
 	json: string;
@@ -141,6 +146,8 @@ export interface ImportModalOptions {
 	onApply(plan: ImportPlan): Promise<void>;
 	/** Backup restore replaces every dashboard, so it always asks twice. */
 	requireConfirm?: boolean;
+	/** Live counts shown in the restore confirmation next to the backup counts. */
+	currentCounts?: () => TransferCounts;
 }
 
 export class TransferImportModal extends Modal {
@@ -293,6 +300,12 @@ export class TransferImportModal extends Modal {
 			cls: "ioto-transfer-preview__counts",
 			text: counts.join(" · "),
 		});
+		if (plan.kind === "ioto-dashboard-backup") {
+			root.createDiv({
+				cls: "ioto-transfer-preview__hint",
+				text: t("TRANSFER_BACKUP_SCOPE_HINT"),
+			});
+		}
 		if (plan.createdPageIds.length > 0) {
 			root.createDiv({
 				cls: "ioto-transfer-preview__hint",
@@ -322,11 +335,17 @@ export class TransferImportModal extends Modal {
 		const plan = this.currentPlan;
 		if (!plan) return;
 		if (this.options.requireConfirm) {
+			const counts = this.options.currentCounts?.() ?? {
+				dashboards: 0,
+				queries: 0,
+				customFilters: 0,
+			};
 			new ConfirmModal(
 				this.app,
 				t("TRANSFER_RESTORE_TITLE"),
 				t("TRANSFER_RESTORE_CONFIRM"),
 				() => void this.runApply(plan),
+				restoreConfirmDetails(plan, counts),
 			).open();
 			return;
 		}
@@ -339,10 +358,24 @@ export class TransferImportModal extends Modal {
 			this.close();
 		} catch (error) {
 			console.warn("IOTO Dashboard: import failed", error);
-			const message =
-				error instanceof Error && error.message
-					? error.message
-					: t("TRANSFER_IMPORT_FAILED");
+			let message = t("TRANSFER_IMPORT_FAILED");
+			if (error instanceof ImportApplyError) {
+				switch (error.code) {
+					case "damaged":
+						message = t("TRANSFER_ERROR_IMPORT_DAMAGED");
+						break;
+					case "empty-backup":
+						message = t("TRANSFER_ERROR_EMPTY_BACKUP");
+						break;
+					case "missing-target":
+						message = t("TRANSFER_ERROR_MISSING_TARGET");
+						break;
+					default:
+						message = error.message || message;
+				}
+			} else if (error instanceof Error && error.message) {
+				message = error.message;
+			}
 			new Notice(message);
 		}
 	}

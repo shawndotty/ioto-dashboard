@@ -91,9 +91,23 @@ export default {
 	SETTINGS_OUTCOME_FOLDER_PLACEHOLDER: "4-成果",
 	SETTINGS_PAGE_SIZE_NAME: "每頁數量",
 	SETTINGS_PAGE_SIZE_DESC: "每頁顯示的項目數量 (20-300)。",
+	SETTINGS_PAGE_SIZE_INVALID: "請輸入 20 到 300 之間的數字。",
+	SETTINGS_PAGE_SIZE_CLAMPED: "每頁數量需在 {0} 到 {1} 之間，已調整為 {2}。",
 	SETTINGS_USE_FIRST_ALIAS_NAME: "優先顯示筆記首個別名",
 	SETTINGS_USE_FIRST_ALIAS_NAME_DESC:
 		"筆記存在別名時，在所有元件與視圖中優先顯示第一個別名而不是檔名。關閉後全部回退為檔名；點擊與搜尋仍作用於真實檔案。",
+	SETTINGS_REIMPORT_FOLDERS_NAME: "IOTO Settings 資料夾路徑",
+	SETTINGS_REIMPORT_FOLDERS_DESC:
+		"從 IOTO Settings 外掛複製四個資料夾路徑，並覆蓋目前值。",
+	SETTINGS_REIMPORT_FOLDERS_BTN: "從 IOTO Settings 重新匯入路徑",
+	SETTINGS_REIMPORT_FOLDERS_DONE: "已從 IOTO Settings 匯入資料夾路徑。",
+	SETTINGS_REIMPORT_FOLDERS_UNAVAILABLE:
+		"IOTO Settings 無法使用或沒有資料夾路徑。",
+	SETTINGS_FOLDER_PATH_EMPTY: "資料夾路徑不能為空，已恢復上一個有效值。",
+	SETTINGS_FOLDER_NOT_FOUND:
+		"資料夾「{0}」在庫中尚不存在，仍已儲存該路徑。",
+	SETTINGS_FOLDERS_OVERLAP_WARNING: "與以下資料夾重疊：{0}",
+	SETTINGS_FOLDERS_OVERLAP_NOTICE: "資料夾路徑與以下資料夾重疊：{0}",
 
 	// Commands & Ribbon
 	RIBBON_ICON_TITLE: "開啟 IOTO 儀表板",
@@ -163,6 +177,15 @@ export default {
 	SETTINGS_FILTER_TARGET_NOTE: "筆記",
 	SETTINGS_FILTER_TARGET_TASK: "任務",
 	SETTINGS_DELETE_FILTER_BTN: "刪除",
+	SETTINGS_EDIT_FILTER_BTN: "編輯",
+	SETTINGS_FILTER_EDIT_TITLE: "編輯自訂篩選器",
+	SETTINGS_FILTER_NAME_LABEL: "名稱",
+	SETTINGS_FILTER_TYPE_LABEL: "類型",
+	SETTINGS_FILTER_SAVE_BTN: "儲存",
+	SETTINGS_FILTER_EMPTY_NAME: "篩選器名稱不能為空。",
+	SETTINGS_FILTER_DUPLICATE_NAME: "已存在同名的篩選器。",
+	SETTINGS_FILTER_RENAMED_HINT:
+		"已重新命名。既有查詢中使用的舊篩選器鍵不會自動更新。",
 
 	SETTINGS_BASIC_NAME: "基本設定",
 
@@ -447,6 +470,12 @@ export default {
 	QUERY_MANAGER_EMPTY_TARGET: "還沒有{0}查詢",
 	QUERY_MANAGER_NEW_TARGET: "新增{0}查詢",
 	QUERY_MANAGER_TABLE_ONLY_HINT: "檔案與資料夾查詢目前由表格元件使用。",
+	QUERY_CLEANUP_UNUSED_BUTTON: "清理未引用查詢 ({0})",
+	QUERY_CLEANUP_CONFIRM_TITLE: "清理未引用查詢",
+	QUERY_CLEANUP_CONFIRM_MSG:
+		"有 {0} 條自訂查詢未被任何元件引用，將被刪除。此操作無法復原，是否繼續？",
+	QUERY_CLEANUP_CONFIRM_LIST_TITLE: "將被刪除的查詢",
+	QUERY_CLEANUP_DONE: "已刪除 {0} 條未引用查詢。",
 	QUERY_DUPLICATED: "已複製查詢：{0}",
 	QUERY_DUPLICATE_FAILED: "複製查詢失敗。",
 	QUERY_CREATED: "已建立查詢：{0}",
@@ -956,7 +985,17 @@ export default {
 	TRANSFER_FILTERS: "新增篩選器",
 	TRANSFER_NEW_PAGES: "將新增 {0} 個頁面",
 	TRANSFER_RESTORE_TITLE: "還原備份",
-	TRANSFER_RESTORE_CONFIRM: "還原會取代現有的全部 Dashboard 與查詢，是否繼續？",
+	TRANSFER_RESTORE_CONFIRM:
+		"還原會取代現有的全部 Dashboard、查詢與篩選器清單項。此操作無法復原，是否繼續？",
+	TRANSFER_RESTORE_DETAILS_TITLE: "將被取代",
+	TRANSFER_RESTORE_COUNT_LINE: "{0}：目前 {1} → 還原後 {2}",
+	TRANSFER_BACKUP_SCOPE_TITLE: "備份範圍",
+	TRANSFER_BACKUP_INCLUDES:
+		"包含：全部 Dashboard、user 查詢、被引用的自訂篩選器。",
+	TRANSFER_BACKUP_EXCLUDES:
+		"不包含：外掛設定（資料夾路徑、每頁數量、收藏查詢、未被引用的自訂篩選器）。",
+	TRANSFER_BACKUP_SCOPE_HINT:
+		"備份包含全部 Dashboard、user 查詢與被引用的自訂篩選器，不包含外掛設定。",
 	TRANSFER_IMPORT_FAILED: "匯入失敗",
 	TRANSFER_IMPORTED: "匯入完成",
 	TRANSFER_EXPORT_EMPTY: "沒有可匯出的內容。",
@@ -968,12 +1007,15 @@ export default {
 	TRANSFER_ERROR_NOT_BACKUP: "這不是備份包。",
 	TRANSFER_ERROR_USE_RESTORE: "這是整庫備份，請使用「從備份還原」。",
 	TRANSFER_ERROR_NO_STORE: "Dashboard 資料尚未載入。",
+	TRANSFER_ERROR_IMPORT_DAMAGED: "Dashboard 資料已損壞，匯入未執行。",
+	TRANSFER_ERROR_EMPTY_BACKUP: "備份中沒有任何 Dashboard。",
+	TRANSFER_ERROR_MISSING_TARGET: "目標 Dashboard 已不存在。",
 	TRANSFER_IMPORT_SUFFIX: "（匯入）",
 	TRANSFER_SAVED_QUERY_SUFFIX: "（來自收藏查詢）",
 	TRANSFER_SUMMARY_PAGE: "正在匯出頁面「{0}」：{1} 個頁面，{2} 個查詢。",
 	TRANSFER_SUMMARY_DASHBOARD: "正在匯出 Dashboard「{0}」：{1} 個頁面，{2} 個查詢。",
 	TRANSFER_SUMMARY_QUERY: "正在匯出查詢「{0}」。",
-	TRANSFER_SUMMARY_BACKUP: "備份包含 {0} 個 Dashboard、{1} 個查詢。",
+	TRANSFER_SUMMARY_BACKUP: "備份包含 {0} 個 Dashboard、{1} 個查詢，不包含外掛設定。",
 	TRANSFER_WARN_BUILTIN_MISSING: "內建查詢 {0} 無法使用，相關元件將回退到預設查詢。",
 	TRANSFER_WARN_MISSING_SAVED: "找不到收藏查詢 {0}。",
 	TRANSFER_WARN_MISSING_QUERY: "查詢 {0} 缺失，元件將回退到預設查詢。",
@@ -981,6 +1023,11 @@ export default {
 	TRANSFER_WARN_PARENT_OUTSIDE: "「{0}」的父頁面不在包內，將作為頂層頁面匯入。",
 	TRANSFER_WARN_DROPPED_PAGE: "第 {0} 個頁面無效，已略過。",
 	TRANSFER_WARN_SAVED_SKIPPED: "收藏查詢「{0}」不能直接匯入，已略過。",
+	TRANSFER_WARN_DUPLICATE_QUERY:
+		"查詢「{0}」與既有查詢「{1}」等價，仍會按副本匯入。",
+	TRANSFER_WARN_EMPTY_PAGES_FILLED:
+		"Dashboard「{0}」沒有頁面，已自動補上一個空白預設頁。",
+	COMPONENT_UNKNOWN_PLACEHOLDER: "未知元件：{0}",
 	TRANSFER_WARN_UNKNOWN_COMPONENT: "未知元件類型「{0}」，將顯示佔位內容。",
 	TRANSFER_WARN_TARGET: "元件「{0}」不支援 {1} 查詢，已改為使用預設查詢。",
 	TRANSFER_WARN_BUTTON_PAGE: "按鈕「{0}」連結的頁面不在包內。",
@@ -991,7 +1038,8 @@ export default {
 	COMMAND_EXPORT_CANVAS_BACKUP: "匯出 Dashboard 備份…",
 	COMMAND_RESTORE_CANVAS_BACKUP: "還原 Dashboard 備份…",
 	SETTINGS_BACKUP_NAME: "Dashboard 備份",
-	SETTINGS_BACKUP_DESC: "匯出全部 Dashboard 與查詢，或還原之前的備份。",
+	SETTINGS_BACKUP_DESC:
+		"匯出全部 Dashboard、user 查詢與被引用的自訂篩選器，或還原之前的備份。不包含外掛設定（資料夾路徑、每頁數量、收藏查詢）。",
 
 	// 模板中心
 	COMMAND_OPEN_TEMPLATE_CENTER: "開啟模板中心…",

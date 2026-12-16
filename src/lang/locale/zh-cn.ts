@@ -91,9 +91,23 @@ export default {
 	SETTINGS_OUTCOME_FOLDER_PLACEHOLDER: "4-成果",
 	SETTINGS_PAGE_SIZE_NAME: "每页数量",
 	SETTINGS_PAGE_SIZE_DESC: "每页显示的条目数量 (20-300)。",
+	SETTINGS_PAGE_SIZE_INVALID: "请输入 20 到 300 之间的数字。",
+	SETTINGS_PAGE_SIZE_CLAMPED: "每页数量需在 {0} 到 {1} 之间，已调整为 {2}。",
 	SETTINGS_USE_FIRST_ALIAS_NAME: "优先显示笔记首个别名",
 	SETTINGS_USE_FIRST_ALIAS_NAME_DESC:
 		"笔记存在别名时，在所有组件与视图中优先显示第一个别名而不是文件名。关闭后全部回落为文件名；点击与搜索仍作用于真实文件。",
+	SETTINGS_REIMPORT_FOLDERS_NAME: "IOTO Settings 文件夹路径",
+	SETTINGS_REIMPORT_FOLDERS_DESC:
+		"从 IOTO Settings 插件复制四个文件夹路径，并覆盖当前值。",
+	SETTINGS_REIMPORT_FOLDERS_BTN: "从 IOTO Settings 重新导入路径",
+	SETTINGS_REIMPORT_FOLDERS_DONE: "已从 IOTO Settings 导入文件夹路径。",
+	SETTINGS_REIMPORT_FOLDERS_UNAVAILABLE:
+		"IOTO Settings 不可用或没有文件夹路径。",
+	SETTINGS_FOLDER_PATH_EMPTY: "文件夹路径不能为空，已恢复上一个有效值。",
+	SETTINGS_FOLDER_NOT_FOUND:
+		"文件夹「{0}」在库中尚不存在，仍已保存该路径。",
+	SETTINGS_FOLDERS_OVERLAP_WARNING: "与以下目录重叠：{0}",
+	SETTINGS_FOLDERS_OVERLAP_NOTICE: "文件夹路径与以下目录重叠：{0}",
 
 	// Commands & Ribbon
 	RIBBON_ICON_TITLE: "打开 IOTO 仪表盘",
@@ -164,6 +178,15 @@ export default {
 	SETTINGS_FILTER_TARGET_NOTE: "笔记",
 	SETTINGS_FILTER_TARGET_TASK: "任务",
 	SETTINGS_DELETE_FILTER_BTN: "删除",
+	SETTINGS_EDIT_FILTER_BTN: "编辑",
+	SETTINGS_FILTER_EDIT_TITLE: "编辑自定义筛选器",
+	SETTINGS_FILTER_NAME_LABEL: "名称",
+	SETTINGS_FILTER_TYPE_LABEL: "类型",
+	SETTINGS_FILTER_SAVE_BTN: "保存",
+	SETTINGS_FILTER_EMPTY_NAME: "筛选器名称不能为空。",
+	SETTINGS_FILTER_DUPLICATE_NAME: "已存在同名的筛选器。",
+	SETTINGS_FILTER_RENAMED_HINT:
+		"已重命名。已有查询中使用的旧筛选器键不会自动更新。",
 
 	SETTINGS_BASIC_NAME: "基本设置",
 
@@ -447,6 +470,12 @@ export default {
 	QUERY_MANAGER_EMPTY_TARGET: "还没有{0}查询",
 	QUERY_MANAGER_NEW_TARGET: "新建{0}查询",
 	QUERY_MANAGER_TABLE_ONLY_HINT: "文件与文件夹查询目前由表格组件使用。",
+	QUERY_CLEANUP_UNUSED_BUTTON: "清理未引用查询 ({0})",
+	QUERY_CLEANUP_CONFIRM_TITLE: "清理未引用查询",
+	QUERY_CLEANUP_CONFIRM_MSG:
+		"有 {0} 条自定义查询未被任何组件引用，将被删除。此操作不可撤销，是否继续？",
+	QUERY_CLEANUP_CONFIRM_LIST_TITLE: "将被删除的查询",
+	QUERY_CLEANUP_DONE: "已删除 {0} 条未引用查询。",
 	QUERY_DUPLICATED: "已复制查询：{0}",
 	QUERY_DUPLICATE_FAILED: "复制查询失败。",
 	QUERY_CREATED: "已创建查询：{0}",
@@ -956,7 +985,17 @@ export default {
 	TRANSFER_FILTERS: "新增筛选器",
 	TRANSFER_NEW_PAGES: "将新增 {0} 个页面",
 	TRANSFER_RESTORE_TITLE: "恢复备份",
-	TRANSFER_RESTORE_CONFIRM: "恢复会替换现有的全部 Dashboard 与查询，是否继续？",
+	TRANSFER_RESTORE_CONFIRM:
+		"恢复会替换现有的全部 Dashboard、查询与筛选器列表项。此操作不可撤销，是否继续？",
+	TRANSFER_RESTORE_DETAILS_TITLE: "将被替换",
+	TRANSFER_RESTORE_COUNT_LINE: "{0}：当前 {1} → 恢复后 {2}",
+	TRANSFER_BACKUP_SCOPE_TITLE: "备份范围",
+	TRANSFER_BACKUP_INCLUDES:
+		"包含：全部 Dashboard、user 查询、被引用的自定义筛选器。",
+	TRANSFER_BACKUP_EXCLUDES:
+		"不包含：插件设置（文件夹路径、每页数量、收藏查询、未被引用的自定义筛选器）。",
+	TRANSFER_BACKUP_SCOPE_HINT:
+		"备份包含全部 Dashboard、user 查询与被引用的自定义筛选器，不包含插件设置。",
 	TRANSFER_IMPORT_FAILED: "导入失败",
 	TRANSFER_IMPORTED: "导入完成",
 	TRANSFER_EXPORT_EMPTY: "没有可导出的内容。",
@@ -968,12 +1007,15 @@ export default {
 	TRANSFER_ERROR_NOT_BACKUP: "这不是备份包。",
 	TRANSFER_ERROR_USE_RESTORE: "这是整库备份，请使用「从备份恢复」。",
 	TRANSFER_ERROR_NO_STORE: "Dashboard 数据尚未加载。",
+	TRANSFER_ERROR_IMPORT_DAMAGED: "Dashboard 数据已损坏，导入未执行。",
+	TRANSFER_ERROR_EMPTY_BACKUP: "备份中没有任何 Dashboard。",
+	TRANSFER_ERROR_MISSING_TARGET: "目标 Dashboard 已不存在。",
 	TRANSFER_IMPORT_SUFFIX: "（导入）",
 	TRANSFER_SAVED_QUERY_SUFFIX: "（来自收藏查询）",
 	TRANSFER_SUMMARY_PAGE: "正在导出页面「{0}」：{1} 个页面，{2} 个查询。",
 	TRANSFER_SUMMARY_DASHBOARD: "正在导出 Dashboard「{0}」：{1} 个页面，{2} 个查询。",
 	TRANSFER_SUMMARY_QUERY: "正在导出查询「{0}」。",
-	TRANSFER_SUMMARY_BACKUP: "备份包含 {0} 个 Dashboard、{1} 个查询。",
+	TRANSFER_SUMMARY_BACKUP: "备份包含 {0} 个 Dashboard、{1} 个查询，不包含插件设置。",
 	TRANSFER_WARN_BUILTIN_MISSING: "内置查询 {0} 不可用，相关组件将回退到默认查询。",
 	TRANSFER_WARN_MISSING_SAVED: "找不到收藏查询 {0}。",
 	TRANSFER_WARN_MISSING_QUERY: "查询 {0} 缺失，组件将回退到默认查询。",
@@ -981,6 +1023,11 @@ export default {
 	TRANSFER_WARN_PARENT_OUTSIDE: "「{0}」的父页面不在包内，将作为顶层页面导入。",
 	TRANSFER_WARN_DROPPED_PAGE: "第 {0} 个页面无效，已跳过。",
 	TRANSFER_WARN_SAVED_SKIPPED: "收藏查询「{0}」不能直接导入，已跳过。",
+	TRANSFER_WARN_DUPLICATE_QUERY:
+		"查询「{0}」与已有查询「{1}」等价，仍会按副本导入。",
+	TRANSFER_WARN_EMPTY_PAGES_FILLED:
+		"Dashboard「{0}」没有页面，已自动补上一个空白默认页。",
+	COMPONENT_UNKNOWN_PLACEHOLDER: "未知组件：{0}",
 	TRANSFER_WARN_UNKNOWN_COMPONENT: "未知组件类型「{0}」，将显示占位内容。",
 	TRANSFER_WARN_TARGET: "组件「{0}」不支持 {1} 查询，已改为使用默认查询。",
 	TRANSFER_WARN_BUTTON_PAGE: "按钮「{0}」链接的页面不在包内。",
@@ -991,7 +1038,8 @@ export default {
 	COMMAND_EXPORT_CANVAS_BACKUP: "导出 Dashboard 备份…",
 	COMMAND_RESTORE_CANVAS_BACKUP: "恢复 Dashboard 备份…",
 	SETTINGS_BACKUP_NAME: "Dashboard 备份",
-	SETTINGS_BACKUP_DESC: "导出全部 Dashboard 与查询，或恢复之前的备份。",
+	SETTINGS_BACKUP_DESC:
+		"导出全部 Dashboard、user 查询与被引用的自定义筛选器，或恢复之前的备份。不包含插件设置（文件夹路径、每页数量、收藏查询）。",
 
 	// 模板中心
 	COMMAND_OPEN_TEMPLATE_CENTER: "打开模板中心…",

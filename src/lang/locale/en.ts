@@ -89,9 +89,25 @@ export default {
 	SETTINGS_OUTCOME_FOLDER_PLACEHOLDER: "4-outcome",
 	SETTINGS_PAGE_SIZE_NAME: "Page Size",
 	SETTINGS_PAGE_SIZE_DESC: "Number of items to show per page (20-300).",
+	SETTINGS_PAGE_SIZE_INVALID: "Enter a number between 20 and 300.",
+	SETTINGS_PAGE_SIZE_CLAMPED:
+		"Page size must be between {0} and {1}; adjusted to {2}.",
 	SETTINGS_USE_FIRST_ALIAS_NAME: "Use first alias as note name",
 	SETTINGS_USE_FIRST_ALIAS_NAME_DESC:
 		"When a note has aliases, show the first one instead of the filename in all components and views. Turn this off to fall back to filenames everywhere; clicks and searches still target the real file.",
+	SETTINGS_REIMPORT_FOLDERS_NAME: "Folder paths from IOTO Settings",
+	SETTINGS_REIMPORT_FOLDERS_DESC:
+		"Copy the four folder paths from the IOTO Settings plugin, overwriting the current values.",
+	SETTINGS_REIMPORT_FOLDERS_BTN: "Re-import paths from IOTO Settings",
+	SETTINGS_REIMPORT_FOLDERS_DONE: "Folder paths imported from IOTO Settings.",
+	SETTINGS_REIMPORT_FOLDERS_UNAVAILABLE:
+		"IOTO Settings is unavailable or has no folder paths.",
+	SETTINGS_FOLDER_PATH_EMPTY:
+		"Folder path cannot be empty; the previous value was kept.",
+	SETTINGS_FOLDER_NOT_FOUND:
+		"Folder “{0}” does not exist in the vault yet; the path was saved anyway.",
+	SETTINGS_FOLDERS_OVERLAP_WARNING: "Overlaps with: {0}",
+	SETTINGS_FOLDERS_OVERLAP_NOTICE: "Folder path overlaps with: {0}",
 
 	// Commands & Ribbon
 	RIBBON_ICON_TITLE: "Open IOTO Dashboard",
@@ -162,6 +178,15 @@ export default {
 	SETTINGS_FILTER_TARGET_NOTE: "Notes",
 	SETTINGS_FILTER_TARGET_TASK: "Tasks",
 	SETTINGS_DELETE_FILTER_BTN: "Delete",
+	SETTINGS_EDIT_FILTER_BTN: "Edit",
+	SETTINGS_FILTER_EDIT_TITLE: "Edit custom filter",
+	SETTINGS_FILTER_NAME_LABEL: "Name",
+	SETTINGS_FILTER_TYPE_LABEL: "Type",
+	SETTINGS_FILTER_SAVE_BTN: "Save",
+	SETTINGS_FILTER_EMPTY_NAME: "Filter name cannot be empty.",
+	SETTINGS_FILTER_DUPLICATE_NAME: "A filter with this name already exists.",
+	SETTINGS_FILTER_RENAMED_HINT:
+		"Renamed. Queries that use the old filter key are not updated automatically.",
 
 	SETTINGS_BASIC_NAME: "Basic Settings",
 
@@ -452,6 +477,12 @@ export default {
 	QUERY_MANAGER_NEW_TARGET: "New {0} query",
 	QUERY_MANAGER_TABLE_ONLY_HINT:
 		"File and folder queries are currently used by table components.",
+	QUERY_CLEANUP_UNUSED_BUTTON: "Clean up unused queries ({0})",
+	QUERY_CLEANUP_CONFIRM_TITLE: "Clean up unused queries",
+	QUERY_CLEANUP_CONFIRM_MSG:
+		"{0} custom query(ies) are not referenced by any component and will be deleted. This cannot be undone. Continue?",
+	QUERY_CLEANUP_CONFIRM_LIST_TITLE: "Queries to delete",
+	QUERY_CLEANUP_DONE: "Deleted {0} unused query(ies).",
 	QUERY_DUPLICATED: "Copied query: {0}",
 	QUERY_DUPLICATE_FAILED: "Could not copy the query.",
 	QUERY_CREATED: "Created query: {0}",
@@ -977,7 +1008,16 @@ export default {
 	TRANSFER_NEW_PAGES: "{0} new page(s) will be added",
 	TRANSFER_RESTORE_TITLE: "Restore backup",
 	TRANSFER_RESTORE_CONFIRM:
-		"Restoring replaces every existing dashboard and query. Continue?",
+		"Restoring replaces every existing dashboard, query, and filter list entry with the backup. This cannot be undone. Continue?",
+	TRANSFER_RESTORE_DETAILS_TITLE: "Will be replaced",
+	TRANSFER_RESTORE_COUNT_LINE: "{0}: {1} now → {2} after restore",
+	TRANSFER_BACKUP_SCOPE_TITLE: "Backup scope",
+	TRANSFER_BACKUP_INCLUDES:
+		"Included: all dashboards, user queries, and referenced custom filters.",
+	TRANSFER_BACKUP_EXCLUDES:
+		"Not included: plugin settings (folder paths, page size, saved queries, unused custom filters).",
+	TRANSFER_BACKUP_SCOPE_HINT:
+		"A backup includes all dashboards, user queries, and referenced custom filters. Plugin settings are not included.",
 	TRANSFER_IMPORT_FAILED: "Import failed",
 	TRANSFER_IMPORTED: "Import complete",
 	TRANSFER_EXPORT_EMPTY: "Nothing to export.",
@@ -991,6 +1031,10 @@ export default {
 	TRANSFER_ERROR_USE_RESTORE:
 		"This is a full backup; use “Restore from backup” instead.",
 	TRANSFER_ERROR_NO_STORE: "Dashboard data is not loaded yet.",
+	TRANSFER_ERROR_IMPORT_DAMAGED:
+		"Dashboard data is damaged; the import was not applied.",
+	TRANSFER_ERROR_EMPTY_BACKUP: "The backup contains no dashboards.",
+	TRANSFER_ERROR_MISSING_TARGET: "The target dashboard no longer exists.",
 	TRANSFER_IMPORT_SUFFIX: " (import)",
 	TRANSFER_SAVED_QUERY_SUFFIX: " (from saved query)",
 	TRANSFER_SUMMARY_PAGE:
@@ -998,7 +1042,8 @@ export default {
 	TRANSFER_SUMMARY_DASHBOARD:
 		"Exporting dashboard “{0}”: {1} page(s), {2} query(ies).",
 	TRANSFER_SUMMARY_QUERY: "Exporting query “{0}”.",
-	TRANSFER_SUMMARY_BACKUP: "Backup of {0} dashboard(s) and {1} query(ies).",
+	TRANSFER_SUMMARY_BACKUP:
+		"Backup of {0} dashboard(s) and {1} query(ies). Plugin settings are not included.",
 	TRANSFER_WARN_BUILTIN_MISSING:
 		"Built-in query {0} is not available; its component will fall back to the default query.",
 	TRANSFER_WARN_MISSING_SAVED: "Saved query {0} could not be found.",
@@ -1011,6 +1056,11 @@ export default {
 	TRANSFER_WARN_DROPPED_PAGE: "Page #{0} is invalid and was skipped.",
 	TRANSFER_WARN_SAVED_SKIPPED:
 		"Saved query “{0}” cannot be imported directly and was skipped.",
+	TRANSFER_WARN_DUPLICATE_QUERY:
+		"Query “{0}” is equivalent to existing query “{1}”; it will still be imported as a copy.",
+	TRANSFER_WARN_EMPTY_PAGES_FILLED:
+		"Dashboard “{0}” has no pages; a blank default page was added.",
+	COMPONENT_UNKNOWN_PLACEHOLDER: "Unknown component: {0}",
 	TRANSFER_WARN_UNKNOWN_COMPONENT:
 		"Unknown component type “{0}”; it will render a placeholder.",
 	TRANSFER_WARN_TARGET:
@@ -1027,7 +1077,7 @@ export default {
 	COMMAND_RESTORE_CANVAS_BACKUP: "Restore dashboard backup…",
 	SETTINGS_BACKUP_NAME: "Dashboard backup",
 	SETTINGS_BACKUP_DESC:
-		"Export every dashboard and query, or restore a previous backup.",
+		"Export every dashboard, user query, and referenced custom filter, or restore a previous backup. Plugin settings (folder paths, page size, saved queries) are not included.",
 
 	// Template center
 	COMMAND_OPEN_TEMPLATE_CENTER: "Open template center…",

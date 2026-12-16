@@ -258,3 +258,29 @@ test('applyImport replace mode restores queries and merges customFilters by name
 		{ name: 'owner', type: 'text', target: 'note' },
 	]);
 });
+
+test('applyImport append fills a default page for a dashboard with no pages', async () => {
+	const host = makeHost({ [DASHBOARD_STORE_KEY]: storeData() });
+	const repo = new DashboardRepository(host, {
+		defaultPageName: () => '页面 1',
+	});
+
+	const result = await repo.applyImport(
+		plan({
+			pages: [],
+			targetDashboardId: undefined,
+			dashboards: [
+				{ id: 'dashboard:empty', name: 'Empty', pages: [] },
+			],
+		}),
+	);
+
+	const added = result.store.dashboards.find(
+		(item) => item.id === 'dashboard:empty',
+	);
+	assert.ok(added);
+	assert.equal(added.pages.length, 1);
+	assert.ok(added.pages[0].id.startsWith('page:default-'));
+	assert.equal(added.pages[0].name, '页面 1');
+	assert.ok(result.store.dashboards.every((item) => item.pages.length > 0));
+});

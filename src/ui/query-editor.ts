@@ -26,6 +26,7 @@ import {
 import {
 	groupByTarget,
 	querySourceOf,
+	unusedUserQueries,
 	type QuerySource,
 } from "../query/manager";
 import { baseRoots } from "../query/extra-roots";
@@ -51,6 +52,7 @@ import {
 	revealCollectionItem,
 } from "./collection-view";
 import { applyModalShell, createLayoutToggle } from "./modal-shell";
+import { ConfirmModal } from "./ConfirmModal";
 import { FolderPickerModal } from "./pickers/folder-picker";
 
 export interface QueryMutationResult {
@@ -73,6 +75,10 @@ export interface QueryManagerActions {
 	onImport(onImported: (queries: QueryDefinition[]) => void): void;
 	onDelete(
 		query: QueryDefinition,
+		onDeleted: (queries: QueryDefinition[]) => void,
+	): void;
+	onDeleteMany(
+		queries: QueryDefinition[],
 		onDeleted: (queries: QueryDefinition[]) => void,
 	): void;
 }
@@ -112,6 +118,7 @@ export class QueryManagerModal extends Modal {
 	private activeTarget: QueryTarget;
 	private collectionEl: HTMLElement | null = null;
 	private tabbarEl: HTMLElement | null = null;
+	private cleanupButton: ButtonComponent | null = null;
 	private references = new Map<string, number>();
 	private duplicating = false;
 
@@ -161,6 +168,14 @@ export class QueryManagerModal extends Modal {
 			.onClick(() =>
 				this.actions.onImport((queries) => this.adoptList(queries)),
 			);
+		this.cleanupButton = new ButtonComponent(toolbar)
+			.setButtonText(
+				t("QUERY_CLEANUP_UNUSED_BUTTON", [
+					String(this.unusedQueries().length),
+				]),
+			)
+			.onClick(() => this.confirmCleanup());
+		this.updateCleanupButton();
 
 		const body = contentEl.createDiv({ cls: "ioto-modal-body" });
 		this.collectionEl = body.createDiv({
@@ -184,6 +199,47 @@ export class QueryManagerModal extends Modal {
 		for (const query of this.queries) {
 			this.references.set(query.id, this.referenceCount(query.id));
 		}
+		this.updateCleanupButton();
+	}
+
+	private unusedQueries(): QueryDefinition[] {
+		return unusedUserQueries(
+			this.queries,
+			(queryId) => this.references.get(queryId) ?? 0,
+		);
+	}
+
+	private updateCleanupButton(): void {
+		if (!this.cleanupButton) return;
+		const count = this.unusedQueries().length;
+		this.cleanupButton.setButtonText(
+			t("QUERY_CLEANUP_UNUSED_BUTTON", [String(count)]),
+		);
+		this.cleanupButton.setDisabled(count === 0);
+	}
+
+	private confirmCleanup(): void {
+		const unused = this.unusedQueries();
+		if (unused.length === 0) return;
+		new ConfirmModal(
+			this.app,
+			t("QUERY_CLEANUP_CONFIRM_TITLE"),
+			t("QUERY_CLEANUP_CONFIRM_MSG", [String(unused.length)]),
+			() =>
+				this.actions.onDeleteMany(unused, (queries) => {
+					this.adoptList(queries);
+					new Notice(t("QUERY_CLEANUP_DONE", [String(unused.length)]));
+				}),
+			[
+				{
+					title: t("QUERY_CLEANUP_CONFIRM_LIST_TITLE"),
+					items: unused.map((query) => ({
+						text: displayName(query),
+						level: "warn" as const,
+					})),
+				},
+			],
+		).open();
 	}
 
 	private selectTarget(target: QueryTarget, focus = false): void {

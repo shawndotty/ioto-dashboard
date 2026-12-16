@@ -9,6 +9,8 @@ import type { CustomFilter } from "../settings";
 import { descendantsOf, normalizePageTree } from "./page-tree";
 import { cloneWithFreshIds, walkComponents } from "./hierarchy";
 import { isRecord, toPage, uniqueId } from "./schema";
+import { findEquivalentQuery } from "./query-equivalence";
+import { createDefaultPage, ensureDashboardHasPage } from "./page-defaults";
 import { toQuery } from "./query-normalize";
 import type {
 	DashboardComponentConfig,
@@ -543,6 +545,10 @@ function planQueries(
 	const takenNames = new Set(
 		store.queries.map((item) => item.name.toLowerCase()),
 	);
+	const existingUsers: QueryDefinition[] = store.queries.filter((item) =>
+		item.id.startsWith("user:"),
+	);
+	const pendingUsers: QueryDefinition[] = [];
 	const writable: QueryDefinition[] = [];
 	const targets = new Map<string, QueryTarget>();
 	const idMap = new Map<string, string>();
@@ -567,6 +573,20 @@ function planQueries(
 			});
 			continue;
 		}
+		const duplicateOf = findEquivalentQuery(query, [
+			...existingUsers,
+			...pendingUsers,
+		]);
+		if (duplicateOf) {
+			warnings.push({
+				code: "query.duplicate",
+				level: "warn",
+				message: t("TRANSFER_WARN_DUPLICATE_QUERY", [
+					query.name,
+					duplicateOf.name,
+				]),
+			});
+		}
 		sequence += 1;
 		const id = uniqueId(`user:${base}-${sequence}`, takenIds);
 		takenIds.add(id);
@@ -576,7 +596,9 @@ function planQueries(
 			t("TRANSFER_IMPORT_SUFFIX"),
 		);
 		delete query.nameKey;
-		writable.push({ ...query, id, name });
+		const copy = { ...query, id, name };
+		writable.push(copy);
+		pendingUsers.push(copy);
 		targets.set(id, query.target);
 		idMap.set(query.id, id);
 	}
@@ -855,8 +877,7 @@ function planBackup(
 				return true;
 			});
 			if (uniquePages.length === 0) {
-				const id = uniqueId(`page:default-${raw.id}`, taken);
-				uniquePages.push({ id, name: "Page 1", components: [] });
+				uniquePages.push(createDefaultPage(taken, raw.id));
 			}
 			const dashboard: DashboardWorkspace = {
 				id: raw.id,
@@ -1043,6 +1064,13 @@ export function planImport(
 				: undefined;
 		if (lastPageId && pages.some((page) => page.id === lastPageId)) {
 			dashboard.lastPageId = lastPageId;
+		}
+		if (ensureDashboardHasPage(dashboard, takenPageIds)) {
+			warnings.push({
+				code: "dashboard.pages-empty",
+				level: "info",
+				message: t("TRANSFER_WARN_EMPTY_PAGES_FILLED", [name]),
+			});
 		}
 		plan.dashboards = [dashboard];
 		plan.createdPageIds = pages.map((page) => page.id);

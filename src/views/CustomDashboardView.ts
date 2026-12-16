@@ -5179,6 +5179,18 @@ export class CustomDashboardView extends ItemView {
 						},
 					).open();
 				},
+				onDeleteMany: (queries, onDeleted) => {
+					void (async () => {
+						this.store =
+							await this.plugin.dashboardRepository.deleteQueries(
+								queries.map((item) => item.id),
+							);
+						this.queriesVersion += 1;
+						this.hub?.scheduleRefresh(0);
+						this.render();
+						onDeleted(this.queryRepository().list());
+					})();
+				},
 			},
 			{
 				layout: this.plugin.settings.modalLayout ?? "list",

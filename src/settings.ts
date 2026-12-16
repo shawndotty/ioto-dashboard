@@ -1,4 +1,11 @@
-import { App, PluginSettingTab, Setting, TextComponent } from "obsidian";
+import {
+	App,
+	Notice,
+	PluginSettingTab,
+	Setting,
+	TextComponent,
+	normalizePath,
+} from "obsidian";
 import IotoDashboardPlugin from "./main";
 import { t } from "./lang/helpers";
 import { FolderPickerModal } from "./ui/pickers/folder-picker";
@@ -6,6 +13,62 @@ import { PropertyPickerModal } from "./ui/pickers/property-picker";
 import { TabbedSettings } from "ui/tabbed-settings";
 import { SortOption, SortOrder, GroupOption } from "./models/types";
 import type { InspectorHost } from "./dashboard/inspector-service";
+import { CustomFilterModal } from "./ui/custom-filter-modal";
+import {
+	PAGE_SIZE_MAX,
+	PAGE_SIZE_MIN,
+	folderOverlapWarnings,
+	normalizeFilterName,
+	parsePageSizeDraft,
+	validateFilterName,
+	type FolderOverlapWarning,
+} from "./settings-input";
+import type { FolderSettingKey } from "./settings-seed";
+
+type LocaleKey = Parameters<typeof t>[0];
+
+interface FolderFieldConfig {
+	key: FolderSettingKey;
+	nameKey: LocaleKey;
+	descKey: LocaleKey;
+	placeholderKey: LocaleKey;
+}
+
+const FOLDER_FIELDS: readonly FolderFieldConfig[] = [
+	{
+		key: "inputFolder",
+		nameKey: "SETTINGS_INPUT_FOLDER_NAME",
+		descKey: "SETTINGS_INPUT_FOLDER_DESC",
+		placeholderKey: "SETTINGS_INPUT_FOLDER_PLACEHOLDER",
+	},
+	{
+		key: "outputFolder",
+		nameKey: "SETTINGS_OUTPUT_FOLDER_NAME",
+		descKey: "SETTINGS_OUTPUT_FOLDER_DESC",
+		placeholderKey: "SETTINGS_OUTPUT_FOLDER_PLACEHOLDER",
+	},
+	{
+		key: "taskFolder",
+		nameKey: "SETTINGS_TASK_FOLDER_NAME",
+		descKey: "SETTINGS_TASK_FOLDER_DESC",
+		placeholderKey: "SETTINGS_TASK_FOLDER_PLACEHOLDER",
+	},
+	{
+		key: "outcomeFolder",
+		nameKey: "SETTINGS_OUTCOME_FOLDER_NAME",
+		descKey: "SETTINGS_OUTCOME_FOLDER_DESC",
+		placeholderKey: "SETTINGS_OUTCOME_FOLDER_PLACEHOLDER",
+	},
+];
+
+const FOLDER_LABEL_KEYS: Record<FolderSettingKey, LocaleKey> = {
+	inputFolder: "SETTINGS_INPUT_FOLDER_NAME",
+	outputFolder: "SETTINGS_OUTPUT_FOLDER_NAME",
+	taskFolder: "SETTINGS_TASK_FOLDER_NAME",
+	outcomeFolder: "SETTINGS_OUTCOME_FOLDER_NAME",
+};
+
+const FOLDER_SAVE_DEBOUNCE_MS = 400;
 
 export interface SavedQuery {
 	id: string;
@@ -77,6 +140,11 @@ export const DEFAULT_SETTINGS: IotoDashboardSettings = {
 export class DashboardSettingTab extends PluginSettingTab {
 	plugin: IotoDashboardPlugin;
 	private currentTabIndex = 0;
+	private folderTimers = new Map<FolderSettingKey, number>();
+	private folderCommits = new Map<
+		FolderSettingKey,
+		(silent: boolean) => void
+	>();
 
 	constructor(app: App, plugin: IotoDashboardPlugin) {
 		super(app, plugin);
@@ -86,6 +154,7 @@ export class DashboardSettingTab extends PluginSettingTab {
 	display(): void {
 		const { containerEl } = this;
 
+		this.flushFolderDrafts(true);
 		containerEl.empty();
 
 		const tabbedSettings = new TabbedSettings(containerEl);
@@ -113,118 +182,202 @@ export class DashboardSettingTab extends PluginSettingTab {
 		tabbedSettings.activateTab(this.currentTabIndex);
 	}
 
+	private flushFolderDrafts(silent: boolean): void {
+		for (const key of Array.from(this.folderTimers.keys())) {
+			const timer = this.folderTimers.get(key);
+			if (timer !== undefined) {
+				window.clearTimeout(timer);
+			}
+			this.folderTimers.delete(key);
+			this.folderCommits.get(key)?.(silent);
+		}
+		this.folderCommits.clear();
+	}
+
+	private cancelFolderCommit(key: FolderSettingKey): void {
+		const timer = this.folderTimers.get(key);
+		if (timer !== undefined) {
+			window.clearTimeout(timer);
+			this.folderTimers.delete(key);
+		}
+		this.folderCommits.delete(key);
+	}
+
+	private scheduleFolderCommit(
+		key: FolderSettingKey,
+		commit: (silent: boolean) => void,
+	): void {
+		const existing = this.folderTimers.get(key);
+		if (existing !== undefined) {
+			window.clearTimeout(existing);
+		}
+		const timer = window.setTimeout(() => {
+			this.folderTimers.delete(key);
+			commit(false);
+		}, FOLDER_SAVE_DEBOUNCE_MS);
+		this.folderTimers.set(key, timer);
+	}
+
+	private formatFolderOverlaps(
+		warnings: readonly FolderOverlapWarning[],
+		uniquePairs = false,
+	): string {
+		const labels: string[] = [];
+		const seen = new Set<string>();
+		for (const warning of warnings) {
+			if (uniquePairs) {
+				const pair = [warning.key, warning.otherKey].sort().join("|");
+				if (seen.has(pair)) continue;
+				seen.add(pair);
+			}
+			labels.push(
+				`${t(FOLDER_LABEL_KEYS[warning.key])} ↔ ${t(
+					FOLDER_LABEL_KEYS[warning.otherKey],
+				)}`,
+			);
+		}
+		return labels.join(", ");
+	}
+
+	private renderFolderSetting(
+		containerEl: HTMLElement,
+		field: FolderFieldConfig,
+		overlaps: readonly FolderOverlapWarning[],
+	): void {
+		const key = field.key;
+		const baseDesc = t(field.descKey);
+		const desc =
+			overlaps.length > 0
+				? `${baseDesc} ${t("SETTINGS_FOLDERS_OVERLAP_WARNING", [
+						this.formatFolderOverlaps(overlaps),
+					])}`
+				: baseDesc;
+
+		new Setting(containerEl)
+			.setName(t(field.nameKey))
+			.setDesc(desc)
+			.addText((text) => {
+				const state = { draft: this.plugin.settings[key] };
+				const commit = (silent: boolean) => {
+					const timer = this.folderTimers.get(key);
+					if (timer !== undefined) {
+						window.clearTimeout(timer);
+						this.folderTimers.delete(key);
+					}
+					const raw = state.draft.trim();
+					if (!raw) {
+						if (!silent) {
+							new Notice(t("SETTINGS_FOLDER_PATH_EMPTY"));
+						}
+						state.draft = this.plugin.settings[key];
+						text.setValue(state.draft);
+						return;
+					}
+					const path = normalizePath(raw);
+					state.draft = path;
+					if (text.getValue() !== path) {
+						text.setValue(path);
+					}
+					if (path === this.plugin.settings[key]) return;
+					this.plugin.settings[key] = path;
+					void this.plugin.saveSettings().catch((error: unknown) => {
+						console.warn(
+							"IOTO Dashboard: failed to save folder path",
+							error,
+						);
+					});
+					if (silent) return;
+					if (path && !this.app.vault.getAbstractFileByPath(path)) {
+						new Notice(t("SETTINGS_FOLDER_NOT_FOUND", [path]));
+					}
+					const warnings = folderOverlapWarnings(this.plugin.settings);
+					if (warnings.length > 0) {
+						new Notice(
+							t("SETTINGS_FOLDERS_OVERLAP_NOTICE", [
+								this.formatFolderOverlaps(warnings, true),
+							]),
+						);
+					}
+				};
+				this.folderCommits.set(key, commit);
+				text.setPlaceholder(t(field.placeholderKey))
+					.setValue(state.draft)
+					.onChange((value) => {
+						state.draft = value;
+						this.scheduleFolderCommit(key, commit);
+					});
+				text.inputEl.addEventListener("blur", () => commit(false));
+				text.inputEl.addEventListener("keydown", (event) => {
+					if (event.key === "Enter") {
+						event.preventDefault();
+						commit(false);
+					}
+				});
+			})
+			.addButton((btn) =>
+				btn
+					.setIcon("folder")
+					.setTooltip(t("CHOOSE_A_FOLDER"))
+					.onClick(() => {
+						this.cancelFolderCommit(key);
+						new FolderPickerModal(this.app, (folder) => {
+							this.plugin.settings[key] = folder.path;
+							void this.plugin
+								.saveSettings()
+								.then(() => this.display());
+						}).open();
+					}),
+			);
+	}
+
 	private renderBasicSettings(containerEl: HTMLElement) {
-		new Setting(containerEl)
-			.setName(t("SETTINGS_INPUT_FOLDER_NAME"))
-			.setDesc(t("SETTINGS_INPUT_FOLDER_DESC"))
-			.addText((text) =>
-				text
-					.setPlaceholder(t("SETTINGS_INPUT_FOLDER_PLACEHOLDER"))
-					.setValue(this.plugin.settings.inputFolder)
-					.onChange(async (value) => {
-						this.plugin.settings.inputFolder = value;
-						await this.plugin.saveSettings();
-					}),
-			)
-			.addButton((btn) =>
-				btn
-					.setIcon("folder")
-					.setTooltip(t("CHOOSE_A_FOLDER"))
-					.onClick(() => {
-						new FolderPickerModal(this.app, (folder) => {
-							this.plugin.settings.inputFolder = folder.path;
-							void this.plugin.saveSettings().then(() => this.display());
-						}).open();
-					}),
+		const overlapWarnings = folderOverlapWarnings(this.plugin.settings);
+		for (const field of FOLDER_FIELDS) {
+			this.renderFolderSetting(
+				containerEl,
+				field,
+				overlapWarnings.filter((item) => item.key === field.key),
 			);
-
-		new Setting(containerEl)
-			.setName(t("SETTINGS_OUTPUT_FOLDER_NAME"))
-			.setDesc(t("SETTINGS_OUTPUT_FOLDER_DESC"))
-			.addText((text) =>
-				text
-					.setPlaceholder(t("SETTINGS_OUTPUT_FOLDER_PLACEHOLDER"))
-					.setValue(this.plugin.settings.outputFolder)
-					.onChange(async (value) => {
-						this.plugin.settings.outputFolder = value;
-						await this.plugin.saveSettings();
-					}),
-			)
-			.addButton((btn) =>
-				btn
-					.setIcon("folder")
-					.setTooltip(t("CHOOSE_A_FOLDER"))
-					.onClick(() => {
-						new FolderPickerModal(this.app, (folder) => {
-							this.plugin.settings.outputFolder = folder.path;
-							void this.plugin.saveSettings().then(() => this.display());
-						}).open();
-					}),
-			);
-
-		new Setting(containerEl)
-			.setName(t("SETTINGS_TASK_FOLDER_NAME"))
-			.setDesc(t("SETTINGS_TASK_FOLDER_DESC"))
-			.addText((text) =>
-				text
-					.setPlaceholder(t("SETTINGS_TASK_FOLDER_PLACEHOLDER"))
-					.setValue(this.plugin.settings.taskFolder)
-					.onChange(async (value) => {
-						this.plugin.settings.taskFolder = value;
-						await this.plugin.saveSettings();
-					}),
-			)
-			.addButton((btn) =>
-				btn
-					.setIcon("folder")
-					.setTooltip(t("CHOOSE_A_FOLDER"))
-					.onClick(() => {
-						new FolderPickerModal(this.app, (folder) => {
-							this.plugin.settings.taskFolder = folder.path;
-							void this.plugin.saveSettings().then(() => this.display());
-						}).open();
-					}),
-			);
-
-		new Setting(containerEl)
-			.setName(t("SETTINGS_OUTCOME_FOLDER_NAME"))
-			.setDesc(t("SETTINGS_OUTCOME_FOLDER_DESC"))
-			.addText((text) =>
-				text
-					.setPlaceholder(t("SETTINGS_OUTCOME_FOLDER_PLACEHOLDER"))
-					.setValue(this.plugin.settings.outcomeFolder)
-					.onChange(async (value) => {
-						this.plugin.settings.outcomeFolder = value;
-						await this.plugin.saveSettings();
-					}),
-			)
-			.addButton((btn) =>
-				btn
-					.setIcon("folder")
-					.setTooltip(t("CHOOSE_A_FOLDER"))
-					.onClick(() => {
-						new FolderPickerModal(this.app, (folder) => {
-							this.plugin.settings.outcomeFolder = folder.path;
-							void this.plugin.saveSettings().then(() => this.display());
-						}).open();
-					}),
-			);
+		}
 
 		new Setting(containerEl)
 			.setName(t("SETTINGS_PAGE_SIZE_NAME"))
 			.setDesc(t("SETTINGS_PAGE_SIZE_DESC"))
-			.addText((text) =>
-				text
-					.setValue(String(this.plugin.settings.pageSize))
-					.onChange(async (value) => {
-						let val = parseInt(value);
-						if (isNaN(val)) return;
-						if (val < 20) val = 20;
-						if (val > 300) val = 300;
-						this.plugin.settings.pageSize = val;
-						await this.plugin.saveSettings();
-					}),
-			);
+			.addText((text) => {
+				let draft = String(this.plugin.settings.pageSize);
+				text.setValue(draft).onChange((value) => {
+					draft = value;
+				});
+				text.inputEl.addEventListener("blur", () => {
+					const result = parsePageSizeDraft(
+						draft,
+						this.plugin.settings.pageSize,
+					);
+					if (result.invalid) {
+						new Notice(t("SETTINGS_PAGE_SIZE_INVALID"));
+						draft = String(this.plugin.settings.pageSize);
+						text.setValue(draft);
+						return;
+					}
+					if (result.clamped) {
+						new Notice(
+							t("SETTINGS_PAGE_SIZE_CLAMPED", [
+								String(PAGE_SIZE_MIN),
+								String(PAGE_SIZE_MAX),
+								String(result.value),
+							]),
+						);
+					}
+					draft = String(result.value);
+					if (text.getValue() !== draft) {
+						text.setValue(draft);
+					}
+					if (result.changed) {
+						this.plugin.settings.pageSize = result.value;
+						void this.plugin.saveSettings();
+					}
+				});
+			});
 
 		new Setting(containerEl)
 			.setName(t("SETTINGS_USE_FIRST_ALIAS_NAME"))
@@ -255,6 +408,37 @@ export class DashboardSettingTab extends PluginSettingTab {
 							| "inline";
 						await this.plugin.saveSettings();
 						this.plugin.refreshDisplayDependentViews();
+					}),
+			);
+
+		new Setting(containerEl)
+			.setName(t("SETTINGS_REIMPORT_FOLDERS_NAME"))
+			.setDesc(t("SETTINGS_REIMPORT_FOLDERS_DESC"))
+			.addButton((btn) =>
+				btn
+					.setButtonText(t("SETTINGS_REIMPORT_FOLDERS_BTN"))
+					.setIcon("download")
+					.onClick(async () => {
+						try {
+							const result =
+								await this.plugin.reimportFoldersFromIotoSettings();
+							if (result.updated) {
+								new Notice(t("SETTINGS_REIMPORT_FOLDERS_DONE"));
+								this.display();
+							} else {
+								new Notice(
+									t("SETTINGS_REIMPORT_FOLDERS_UNAVAILABLE"),
+								);
+							}
+						} catch (error) {
+							console.warn(
+								"IOTO Dashboard: reimport folders failed",
+								error,
+							);
+							new Notice(
+								t("SETTINGS_REIMPORT_FOLDERS_UNAVAILABLE"),
+							);
+						}
 					}),
 			);
 
@@ -326,25 +510,29 @@ export class DashboardSettingTab extends PluginSettingTab {
 					.setButtonText(t("SETTINGS_ADD_FILTER_BTN"))
 					.setCta()
 					.onClick(async () => {
-						if (newFilterName) {
-							// Check for duplicates
-							if (
-								this.plugin.settings.customFilters.some(
-									(f) => f.name === newFilterName,
-								)
-							) {
-								return;
-							}
-
-							this.plugin.settings.customFilters.push({
-								name: newFilterName,
-								type: newFilterType,
-								target: newFilterTarget,
-							});
-							await this.plugin.saveSettings();
-							this.currentTabIndex = 1;
-							this.display();
+						const validation = validateFilterName(
+							newFilterName,
+							this.plugin.settings.customFilters,
+						);
+						if (validation === "empty") {
+							new Notice(t("SETTINGS_FILTER_EMPTY_NAME"));
+							return;
 						}
+						if (validation === "duplicate") {
+							new Notice(t("SETTINGS_FILTER_DUPLICATE_NAME"));
+							return;
+						}
+
+						this.plugin.settings.customFilters.push({
+							name: normalizeFilterName(newFilterName),
+							type: newFilterType,
+							target: newFilterTarget,
+						});
+						newFilterName = "";
+						filterNameInput?.setValue("");
+						await this.plugin.saveSettings();
+						this.currentTabIndex = 1;
+						this.display();
 					}),
 			);
 		// List existing filters
@@ -371,6 +559,34 @@ export class DashboardSettingTab extends PluginSettingTab {
 				.setName(filter.name)
 				.setDesc(
 					`${typeLabel} | ${t("SETTINGS_FILTER_TARGET_LABEL")}: ${targetLabel}`,
+				)
+				.addButton((btn) =>
+					btn
+						.setButtonText(t("SETTINGS_EDIT_FILTER_BTN"))
+						.onClick(() => {
+							new CustomFilterModal(
+								this.app,
+								filter,
+								this.plugin.settings.customFilters,
+								index,
+								(next) => {
+									const renamed = next.name !== filter.name;
+									this.plugin.settings.customFilters[index] =
+										next;
+									void this.plugin
+										.saveSettings()
+										.then(() => {
+											if (renamed) {
+												new Notice(
+													t("SETTINGS_FILTER_RENAMED_HINT"),
+												);
+											}
+											this.currentTabIndex = 1;
+											this.display();
+										});
+								},
+							).open();
+						}),
 				)
 				.addButton((btn) =>
 					btn

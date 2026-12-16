@@ -40,6 +40,7 @@ import {
 	createDefaultStore,
 } from "./types";
 import type { ImportPlan } from "./bundle";
+import { ensureDashboardHasPage } from "./page-defaults";
 import type { CustomFilter } from "../settings";
 
 export interface DashboardDataHost {
@@ -67,6 +68,8 @@ export class ImportApplyError extends Error {
 export interface DashboardRepositoryOptions {
 	/** Localised default name for the first dashboard. */
 	defaultDashboardName?: () => string;
+	/** Localised default name for a fallback page. */
+	defaultPageName?: () => string;
 }
 
 const DEFAULT_DASHBOARD_NAME = "Dashboard 1";
@@ -95,6 +98,10 @@ export class DashboardRepository {
 
 	private defaultName(): string {
 		return this.options.defaultDashboardName?.() ?? DEFAULT_DASHBOARD_NAME;
+	}
+
+	private fallbackPageName(): string {
+		return this.options.defaultPageName?.() ?? DEFAULT_PAGE_NAME;
 	}
 
 	private defaultStore(): DashboardStoreData {
@@ -1035,6 +1042,16 @@ export class DashboardRepository {
 		});
 	}
 
+	async deleteQueries(
+		queryIds: readonly string[],
+	): Promise<DashboardStoreData> {
+		const ids = new Set(queryIds);
+		return this.mutate((draft) => {
+			if (ids.size === 0) return;
+			draft.queries = draft.queries.filter((item) => !ids.has(item.id));
+		});
+	}
+
 	/**
 	 * Applies a planned import in one `data.json` write: store and (optional)
 	 * custom filters land together, followed by a single change notification.
@@ -1066,7 +1083,19 @@ export class DashboardRepository {
 				next.activeDashboardId = plan.dashboards[0]?.id;
 			} else {
 				next.queries.push(...plan.queries);
-				next.dashboards.push(...plan.dashboards);
+				const takenPageIds = new Set(
+					next.dashboards.flatMap((dashboard) =>
+						dashboard.pages.map((page) => page.id),
+					),
+				);
+				const incoming = plan.dashboards.map((dashboard) => {
+					const copy = structuredClone(dashboard);
+					ensureDashboardHasPage(copy, takenPageIds, () =>
+						this.fallbackPageName(),
+					);
+					return copy;
+				});
+				next.dashboards.push(...incoming);
 				if (plan.pages.length > 0) {
 					const dashboardId =
 						plan.targetDashboardId ?? next.activeDashboardId;

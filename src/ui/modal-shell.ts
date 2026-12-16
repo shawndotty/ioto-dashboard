@@ -17,7 +17,8 @@ export type ModalKind =
 	| "chart-bucket"
 	| "transfer"
 	| "template-center"
-	| "component-zoom";
+	| "component-zoom"
+	| "custom-filter";
 
 export interface ModalShellOptions {
 	kind: ModalKind;

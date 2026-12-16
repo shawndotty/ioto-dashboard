@@ -2342,3 +2342,48 @@ test('no-op mutations neither write nor notify', async () => {
 	assert.equal(host.writes, writesBefore);
 	assert.equal(notified, 0);
 });
+
+test('deleteQueries removes many queries in one write and notification', async () => {
+	const host = v4({}, [dashboard()], {
+		queries: [
+			query({ id: 'user:1' }),
+			query({ id: 'user:2' }),
+			query({ id: 'user:3' }),
+		],
+	});
+	const repository = new DashboardRepository(host);
+	await repository.load();
+	let notified = 0;
+	repository.onChange(() => {
+		notified++;
+	});
+	const writesBefore = host.writes;
+
+	const store = await repository.deleteQueries(['user:1', 'user:3']);
+
+	assert.deepEqual(
+		store.queries.map((item) => item.id),
+		['user:2'],
+	);
+	assert.equal(host.writes, writesBefore + 1);
+	assert.equal(notified, 1);
+});
+
+test('deleteQueries with empty or unknown ids neither writes nor notifies', async () => {
+	const host = v4({}, [dashboard()], {
+		queries: [query({ id: 'user:1' })],
+	});
+	const repository = new DashboardRepository(host);
+	await repository.load();
+	let notified = 0;
+	repository.onChange(() => {
+		notified++;
+	});
+	const writesBefore = host.writes;
+
+	await repository.deleteQueries([]);
+	await repository.deleteQueries(['user:missing']);
+
+	assert.equal(host.writes, writesBefore);
+	assert.equal(notified, 0);
+});

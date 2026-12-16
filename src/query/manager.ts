@@ -44,6 +44,16 @@ export function firstQueryOfTarget(
 	return groupByTarget(queries)[target][0];
 }
 
+/** Only unreferenced `user:*` queries are eligible for bulk cleanup. */
+export function unusedUserQueries(
+	queries: readonly QueryDefinition[],
+	referenceCount: (queryId: string) => number,
+): QueryDefinition[] {
+	return queries.filter(
+		(query) => query.id.startsWith("user:") && referenceCount(query.id) === 0,
+	);
+}
+
 export interface QueryPickerState {
 	/** Buckets to show, in `QUERY_TARGETS` order; legacy targets trail at the end. */
 	targets: QueryTarget[];
