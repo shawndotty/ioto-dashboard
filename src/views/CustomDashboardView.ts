@@ -548,9 +548,10 @@ export class CustomDashboardView extends ItemView {
 	}
 
 	private handleStoreChange(store: DashboardStoreData): void {
-		if (dashboardRenderSignature(store) === this.storeSignature) return;
+		const nextSignature = dashboardRenderSignature(store);
+		if (nextSignature === this.storeSignature) return;
 		this.store = store;
-		this.storeSignature = dashboardRenderSignature(store);
+		this.storeSignature = nextSignature;
 		this.resolveLeafTargets();
 		this.render();
 		this.refreshHeader();
