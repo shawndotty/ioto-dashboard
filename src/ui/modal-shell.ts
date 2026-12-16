@@ -77,6 +77,18 @@ function updateFullscreenButton(button: HTMLElement, on: boolean): void {
 	button.setAttribute("aria-pressed", on ? "true" : "false");
 }
 
+export function leaveModalFullscreen(modal: Modal): boolean {
+	if (!isFullscreen(modal)) return false;
+	setFullscreen(modal, false);
+	const button = modal.modalEl.querySelector<HTMLElement>(
+		`.${TOOLS_CLASS} .ioto-dashboard-modal__fullscreen`,
+	);
+	if (button) updateFullscreenButton(button, false);
+	const kind = modal.modalEl.dataset[SHELL_FLAG] as ModalKind | undefined;
+	if (kind) sessionState.set(kind, false);
+	return true;
+}
+
 export function applyModalShell(
 	modal: Modal,
 	options: ModalShellOptions,

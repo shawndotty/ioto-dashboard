@@ -161,6 +161,7 @@ import { BaseFilePickerModal, BaseViewPickerModal } from "../ui/pickers/base-pic
 import { CommandPickerModal } from "../ui/pickers/command-picker";
 import { NotePickerModal } from "../ui/pickers/note-picker";
 import { ProjectTasksModal } from "../ui/project-tasks-modal";
+import { parsePreviewLink } from "../ui/preview-target";
 import { queryDisplayName, queryTargetLabel } from "../ui/query-labels";
 import {
 	QueryEditModal,
@@ -5358,11 +5359,47 @@ export class CustomDashboardView extends ItemView {
 		new Notice(t("TABLE_LINK_MISSING", [path]));
 	}
 
+	private resolvePreviewLink(
+		linktext: string,
+		sourcePath: string,
+	): { path: string } | null {
+		const raw = linktext.trim();
+		if (!raw) return null;
+		const parsed = parsePreviewLink(raw);
+		if (!parsed) return null;
+		if (!parsed.path) return sourcePath ? { path: sourcePath } : null;
+		const file = this.app.metadataCache.getFirstLinkpathDest(
+			parsed.path,
+			sourcePath,
+		);
+		return file instanceof TFile ? { path: file.path } : null;
+	}
+
+	private openExternalLink(href: string): void {
+		let protocol = "";
+		try {
+			protocol = new URL(href).protocol;
+		} catch {
+			return;
+		}
+		if (
+			protocol !== "http:" &&
+			protocol !== "https:" &&
+			protocol !== "mailto:"
+		) {
+			return;
+		}
+		window.open(href, "_blank", "noopener");
+	}
+
 	private openFolderContents(path: string): void {
 		new FolderContentsModal(this.app, {
 			rootPath: path,
 			openFile: (filePath) => void this.openNote(filePath, undefined, true),
 			reveal: (target) => void this.revealInExplorer(target),
+			resolvePreviewLink: (linktext, sourcePath) =>
+				this.resolvePreviewLink(linktext, sourcePath),
+			openExternalLink: (href) => this.openExternalLink(href),
 		}).open();
 	}
 
@@ -5372,6 +5409,9 @@ export class CustomDashboardView extends ItemView {
 			openTask: (path, line, newTab) =>
 				void this.openVaultTarget(path, line, newTab ?? true),
 			reveal: (path) => void this.revealInExplorer(path),
+			resolvePreviewLink: (linktext, sourcePath) =>
+				this.resolvePreviewLink(linktext, sourcePath),
+			openExternalLink: (href) => this.openExternalLink(href),
 		}).open();
 	}
 
@@ -5393,6 +5433,9 @@ export class CustomDashboardView extends ItemView {
 			reveal: (path) => void this.revealInExplorer(path),
 			displayNameOf: (path) =>
 				this.noteNameForPath(path) || basenameOf(path),
+			resolvePreviewLink: (linktext, sourcePath) =>
+				this.resolvePreviewLink(linktext, sourcePath),
+			openExternalLink: (href) => this.openExternalLink(href),
 		}).open();
 	}
 

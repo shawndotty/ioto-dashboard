@@ -29,6 +29,9 @@ declare module "obsidian" {
 	interface MetadataCache {
 		getAllPropertyInfos?(): Record<string, unknown>;
 	}
+	interface Modal {
+		onEscapeKey?(event: KeyboardEvent): void;
+	}
 }
 
 /**

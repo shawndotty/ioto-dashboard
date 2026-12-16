@@ -10,7 +10,9 @@ import {
 } from "obsidian";
 import { t } from "../lang/helpers";
 import { formatSize } from "../dashboard/dataset/types";
-import { applyModalShell } from "./modal-shell";
+import { NotePreviewPane } from "./note-preview-pane";
+import { applyModalShell, leaveModalFullscreen } from "./modal-shell";
+import { clickActionFor, folderRowAction } from "./preview-target";
 
 const MAX_FOLDER_ITEMS = 1000;
 
@@ -18,6 +20,11 @@ export interface FolderContentsModalOptions {
 	rootPath: string;
 	openFile(path: string): void;
 	reveal(path: string): void;
+	resolvePreviewLink(
+		linktext: string,
+		sourcePath: string,
+	): { path: string } | null;
+	openExternalLink(href: string): void;
 }
 
 interface FolderEntry {
@@ -47,6 +54,9 @@ export class FolderContentsModal extends Modal {
 	private root: TFolder | null = null;
 	private current: TFolder | null = null;
 	private includeSubfolders = false;
+	private pane: NotePreviewPane | null = null;
+	private mainEl: HTMLElement | null = null;
+	private readonly rowPaths = new Map<HTMLElement, string>();
 
 	constructor(
 		app: App,
@@ -70,11 +80,63 @@ export class FolderContentsModal extends Modal {
 			title: t("FOLDER_MODAL_TITLE", [this.folderLabel(root)]),
 		});
 		this.contentEl.addClass("ioto-folder-contents");
+		this.buildLayout();
 		this.render();
 	}
 
 	onClose(): void {
+		this.pane?.destroy();
+		this.pane = null;
+		this.mainEl = null;
+		this.rowPaths.clear();
 		this.contentEl.empty();
+	}
+
+	onEscapeKey(event: KeyboardEvent): void {
+		if (this.pane?.back()) {
+			event.preventDefault();
+			event.stopPropagation();
+			return;
+		}
+		if (leaveModalFullscreen(this)) {
+			event.preventDefault();
+			event.stopPropagation();
+			return;
+		}
+		if (typeof super.onEscapeKey === "function") {
+			super.onEscapeKey(event);
+			return;
+		}
+		this.close();
+	}
+
+	private buildLayout(): void {
+		const split = this.contentEl.createDiv({ cls: "ioto-split-body" });
+		this.mainEl = split.createDiv({
+			cls: "ioto-split-list ioto-folder-contents-main",
+		});
+		const paneHost = split.createDiv({ cls: "ioto-split-pane" });
+		this.pane = new NotePreviewPane({
+			app: this.app,
+			modal: this,
+			containerEl: paneHost,
+			openEntry: (target) => {
+				this.close();
+				this.options.openFile(target.path);
+			},
+			resolveLink: (linktext, sourcePath) =>
+				this.options.resolvePreviewLink(linktext, sourcePath),
+			openExternalLink: (href) =>
+				this.options.openExternalLink(href),
+			onChange: () => this.syncActiveRows(),
+		});
+	}
+
+	private syncActiveRows(): void {
+		const currentPath = this.pane?.currentTarget()?.path ?? "";
+		for (const [row, path] of this.rowPaths) {
+			row.toggleClass("is-active", path === currentPath);
+		}
 	}
 
 	private folderLabel(folder: TFolder): string {
@@ -85,10 +147,11 @@ export class FolderContentsModal extends Modal {
 	private render(): void {
 		const folder = this.current;
 		const root = this.root;
-		if (!folder || !root) return;
+		const content = this.mainEl;
+		if (!folder || !root || !content) return;
 
-		const content = this.contentEl;
 		content.empty();
+		this.rowPaths.clear();
 
 		const listing = this.loadListing(folder);
 
@@ -237,11 +300,15 @@ export class FolderContentsModal extends Modal {
 			attr: {
 				tabindex: "0",
 				role: isFolder ? "button" : "link",
-				"aria-label": isFolder
-					? entry.label
-					: `${entry.label} · ${t("FOLDER_MODAL_OPEN_NEW_TAB")}`,
+				"aria-label": entry.label,
 			},
 		});
+		if (!isFolder && node instanceof TFile) {
+			this.rowPaths.set(row, node.path);
+			if (this.pane?.currentTarget()?.path === node.path) {
+				row.addClass("is-active");
+			}
+		}
 
 		const icon = row.createSpan({ cls: "ioto-folder-contents-icon" });
 		setIcon(icon, isFolder ? "folder" : "file");
@@ -281,24 +348,38 @@ export class FolderContentsModal extends Modal {
 			this.options.reveal(node.path);
 		});
 
-		const activate = (): void => {
-			if (node instanceof TFolder) this.navigate(node);
-			else if (node instanceof TFile) this.options.openFile(node.path);
+		const activate = (mod: boolean): void => {
+			const action = folderRowAction(isFolder, mod);
+			if (action === "navigate") {
+				if (node instanceof TFolder) this.navigate(node);
+				return;
+			}
+			if (!(node instanceof TFile)) return;
+			if (action === "open") {
+				this.options.openFile(node.path);
+				return;
+			}
+			this.pane?.open({
+				path: node.path,
+				label: node.name,
+				kind: "note",
+			});
 		};
 		row.addEventListener("click", (event) => {
 			if ((event.target as HTMLElement | null)?.closest("button")) {
 				return;
 			}
-			activate();
+			activate(clickActionFor(event) === "open");
 		});
 		row.addEventListener("keydown", (event) => {
 			if (event.key !== "Enter" && event.key !== " ") return;
 			event.preventDefault();
-			activate();
+			activate(clickActionFor(event) === "open");
 		});
 	}
 
 	private navigate(folder: TFolder): void {
+		this.pane?.collapse();
 		this.current = folder;
 		this.render();
 	}

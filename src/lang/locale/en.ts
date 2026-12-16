@@ -1219,4 +1219,11 @@ export default {
 	NOTICE_EXPORT_COMPONENT_IMAGE_SAVED: "Component image saved to {0}",
 	NOTICE_EXPORT_COMPONENT_IMAGE_COPIED: "Component image copied to clipboard",
 	NOTICE_EXPORT_COMPONENT_IMAGE_FAILED: "Failed to export component image",
+
+	// Note preview pane (aggregation modals)
+	NOTE_PREVIEW_BACK: "Back",
+	NOTE_PREVIEW_OPEN_NOTE: "Open note",
+	NOTE_PREVIEW_OPEN_FILE: "Open file",
+	NOTE_PREVIEW_LOADING: "Loading…",
+	NOTE_PREVIEW_MISSING: "Note unavailable or deleted",
 };

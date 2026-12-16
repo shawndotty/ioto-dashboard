@@ -1114,6 +1114,10 @@
     width: min(560px, 92vw);
 }
 
+.modal.ioto-dashboard-modal.ioto-dashboard-modal--project-tasks.is-split:not(.is-fullscreen) {
+    width: min(80vw, 1100px);
+}
+
 .ioto-dashboard-modal--project-tasks:not(.is-fullscreen) .modal-content {
     display: flex;
     flex-direction: column;
@@ -6840,3 +6844,230 @@ body.is-mobile .ioto-pages-handle {
     background: transparent !important;
 }
 
+
+/* ==========================================================================
+   Note preview pane (aggregation modals)
+   Shared split layout (list + preview) for ChartBucket / FolderContents /
+   ProjectTasks modals. List state keeps the modal's own width; is-split widens
+   to min(80vw, 1100px) and locks height.
+   ========================================================================== */
+.ioto-split-body {
+    display: flex;
+    flex: 1 1 auto;
+    min-height: 0;
+    min-width: 0;
+}
+
+.ioto-split-list {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+}
+
+.ioto-split-pane {
+    display: none;
+}
+
+.modal.ioto-dashboard-modal.is-split:not(.is-fullscreen) {
+    width: min(80vw, 1100px);
+    height: var(--dialog-max-height);
+    max-height: var(--dialog-max-height);
+}
+
+.modal.ioto-dashboard-modal.is-split.is-fullscreen {
+    width: 100%;
+    max-width: 100%;
+    height: 100%;
+    max-height: 100%;
+}
+
+.ioto-dashboard-modal.is-split .modal-content {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow: hidden;
+}
+
+.ioto-dashboard-modal.is-split .ioto-split-list {
+    flex: 0 0 360px;
+    overflow: auto;
+}
+
+.ioto-dashboard-modal.is-split .ioto-split-pane {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    border-left: 1px solid var(--background-modifier-border);
+}
+
+.ioto-dashboard-modal.is-split .ioto-split-pane > .ioto-note-preview {
+    padding: 12px 16px 16px;
+}
+
+/* Chart bucket list scrolls inside its locked-height left column. */
+.ioto-dashboard-modal.is-split .ioto-chart-bucket-list {
+    max-height: none;
+}
+
+.ioto-note-preview {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+}
+
+.ioto-note-preview-header {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 8px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.ioto-note-preview-meta {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.ioto-note-preview-title {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--text-normal);
+    font-weight: 600;
+}
+
+.ioto-note-preview-path {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--text-muted);
+    font-size: var(--font-ui-smaller);
+}
+
+.ioto-note-preview-open {
+    flex: 0 0 auto;
+}
+
+.ioto-note-preview-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: auto;
+    color: var(--text-normal);
+    font-family: var(--font-text);
+    font-size: var(--font-text-size);
+    line-height: var(--line-height-normal);
+    overflow-wrap: break-word;
+    user-select: text;
+    -webkit-user-select: text;
+}
+
+.ioto-note-preview-body.ioto-note-preview-markdown {
+    margin-top: 12px;
+    padding: 16px 20px;
+    border: 1px solid
+        color-mix(
+            in srgb,
+            var(--text-normal) 8%,
+            var(--modal-background, var(--background-primary))
+        );
+    border-radius: var(--radius-m);
+    background-color: color-mix(
+        in srgb,
+        var(--text-normal) 4%,
+        var(--modal-background, var(--background-primary))
+    );
+}
+
+.ioto-note-preview-body.is-embed-preview {
+    padding: 0;
+}
+
+.ioto-note-preview-body.is-embed-preview > .ioto-note-preview-embed {
+    width: 100%;
+}
+
+.ioto-note-preview-body.is-pdf-embed {
+    overflow: hidden;
+}
+
+.ioto-note-preview-body.is-pdf-embed > .ioto-note-preview-embed {
+    height: 100%;
+}
+
+.ioto-note-preview-body.is-pdf-embed > .ioto-note-preview-embed > .pdf-embed {
+    height: 100% !important;
+}
+
+.ioto-note-preview-body .embed-actions {
+    display: none;
+}
+
+.ioto-note-preview-body img {
+    max-width: 100%;
+    height: auto;
+}
+
+.ioto-note-preview-empty,
+.ioto-note-preview-loading {
+    padding: 16px 4px;
+    color: var(--text-muted);
+    font-size: var(--font-ui-small);
+}
+
+/* Active row highlight while a preview is open. */
+.ioto-dashboard-modal--chart-bucket .ioto-chart-bucket-row.is-active,
+.ioto-dashboard-modal--folder-contents .ioto-folder-contents-row.is-active {
+    background: var(--background-modifier-hover);
+}
+
+.ioto-dashboard-modal--project-tasks
+    .ioto-project-tasks-note-group.is-active
+    .ioto-project-tasks-note-link {
+    color: var(--text-accent);
+}
+
+/* Narrow windows: split degrades to list/preview page switching. */
+@media (max-width: 640px) {
+    .modal.ioto-dashboard-modal.is-split:not(.is-fullscreen) {
+        width: 100vw;
+        max-width: 100vw;
+    }
+
+    .ioto-dashboard-modal.is-split .ioto-split-list {
+        display: none;
+    }
+
+    .ioto-dashboard-modal.is-split .ioto-split-pane {
+        width: 100%;
+        border-left: none;
+    }
+
+    .ioto-note-preview-body.ioto-note-preview-markdown {
+        padding: 14px 16px;
+    }
+}
+
+body.is-phone .modal.ioto-dashboard-modal.is-split:not(.is-fullscreen) {
+    width: 100vw;
+    max-width: 100vw;
+}
+
+body.is-phone .ioto-dashboard-modal.is-split .ioto-split-list {
+    display: none;
+}
+
+body.is-phone .ioto-dashboard-modal.is-split .ioto-split-pane {
+    width: 100%;
+    border-left: none;
+}
+
+body.is-phone .ioto-note-preview-body.ioto-note-preview-markdown {
+    padding: 14px 16px;
+}

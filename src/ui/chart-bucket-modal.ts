@@ -12,12 +12,25 @@ import {
 	normalizeQuery,
 	splitHighlight,
 } from "./chart-bucket-search";
-import { applyModalShell } from "./modal-shell";
+import { NotePreviewPane } from "./note-preview-pane";
+import { applyModalShell, leaveModalFullscreen } from "./modal-shell";
+import {
+	bucketOpenArgs,
+	bucketRefToTarget,
+	clickActionFor,
+	samePreviewTarget,
+	type PreviewTarget,
+} from "./preview-target";
 
 export interface ChartBucketModalOptions {
 	payload: ChartBucketPayload;
 	openTask(path: string, line: number | undefined, newTab: boolean): void;
 	reveal(path: string): void;
+	resolvePreviewLink(
+		linktext: string,
+		sourcePath: string,
+	): { path: string } | null;
+	openExternalLink(href: string): void;
 }
 
 type TaskFilter = "all" | "done" | "open";
@@ -54,6 +67,8 @@ export class ChartBucketModal extends Modal {
 		value: TaskFilter;
 		button: HTMLButtonElement;
 	}> = [];
+	private pane: NotePreviewPane | null = null;
+	private readonly rowTargets = new Map<HTMLElement, PreviewTarget>();
 
 	constructor(
 		app: App,
@@ -79,7 +94,6 @@ export class ChartBucketModal extends Modal {
 				String(total),
 			]),
 		});
-		this.contentEl.addClass("ioto-chart-bucket");
 		this.contentEl.addEventListener("keydown", (event) => {
 			if (!(event.metaKey || event.ctrlKey)) return;
 			if (event.key.toLowerCase() !== "f") return;
@@ -92,7 +106,46 @@ export class ChartBucketModal extends Modal {
 		this.searchInput?.focus();
 	}
 	onClose(): void {
+		this.destroyPane();
+		this.rowTargets.clear();
 		this.contentEl.empty();
+	}
+
+	onEscapeKey(event: KeyboardEvent): void {
+		if (this.query.trim().length > 0) {
+			event.preventDefault();
+			event.stopPropagation();
+			this.applyQuery("");
+			this.searchInput?.focus();
+			return;
+		}
+		if (this.pane?.back()) {
+			event.preventDefault();
+			event.stopPropagation();
+			return;
+		}
+		if (leaveModalFullscreen(this)) {
+			event.preventDefault();
+			event.stopPropagation();
+			return;
+		}
+		if (typeof super.onEscapeKey === "function") {
+			super.onEscapeKey(event);
+			return;
+		}
+		this.close();
+	}
+
+	private destroyPane(): void {
+		this.pane?.destroy();
+		this.pane = null;
+	}
+
+	private syncActiveRows(): void {
+		const current = this.pane?.currentTarget() ?? null;
+		for (const [row, target] of this.rowTargets) {
+			row.toggleClass("is-active", samePreviewTarget(current, target));
+		}
 	}
 
 	private filterByMarker(): TimelineSourceRef[] {
@@ -109,6 +162,8 @@ export class ChartBucketModal extends Modal {
 
 	private render(): void {
 		const content = this.contentEl;
+		this.destroyPane();
+		this.rowTargets.clear();
 		content.empty();
 		this.listEl = null;
 		this.searchInput = null;
@@ -117,7 +172,32 @@ export class ChartBucketModal extends Modal {
 		this.filterButtons = [];
 		const { payload } = this.options;
 
-		const chips = content.createDiv({ cls: "ioto-chart-bucket-chips" });
+		const split = content.createDiv({ cls: "ioto-split-body" });
+		const listCol = split.createDiv({
+			cls: "ioto-split-list ioto-chart-bucket",
+		});
+		const paneHost = split.createDiv({ cls: "ioto-split-pane" });
+		this.pane = new NotePreviewPane({
+			app: this.app,
+			modal: this,
+			containerEl: paneHost,
+			openEntry: (target) => {
+				this.close();
+				const isTask = target.kind === "task";
+				this.options.openTask(
+					target.path,
+					isTask ? target.line : undefined,
+					!isTask,
+				);
+			},
+			resolveLink: (linktext, sourcePath) =>
+				this.options.resolvePreviewLink(linktext, sourcePath),
+			openExternalLink: (href) =>
+				this.options.openExternalLink(href),
+			onChange: () => this.syncActiveRows(),
+		});
+
+		const chips = listCol.createDiv({ cls: "ioto-chart-bucket-chips" });
 		for (const entry of payload.series) {
 			const chip = chips.createDiv({ cls: "ioto-chart-bucket-chip" });
 			chip.createSpan({ text: t(entry.label as Parameters<typeof t>[0]) });
@@ -134,43 +214,43 @@ export class ChartBucketModal extends Modal {
 		}
 
 		if (payload.cumulative) {
-			content.createDiv({
+			listCol.createDiv({
 				cls: "ioto-chart-bucket-hint",
 				text: t("CHART_BUCKET_CUMULATIVE_HINT"),
 			});
 		}
 		if (payload.source === "project") {
-			content.createDiv({
+			listCol.createDiv({
 				cls: "ioto-chart-bucket-hint",
 				text: t("CHART_BUCKET_PROJECT_HINT"),
 			});
 		} else if (payload.object === "task") {
-			content.createDiv({
+			listCol.createDiv({
 				cls: "ioto-chart-bucket-hint",
 				text: t("CHART_BUCKET_SOURCE_HINT"),
 			});
 		}
 
-		if (payload.refs.length > 0) this.renderSearch(content);
+		if (payload.refs.length > 0) this.renderSearch(listCol);
 
 		if (payload.object === "task") {
 			const hasCancelled = payload.refs.some((ref) =>
 				isCancelledTask(ref.marker),
 			);
-			this.renderFilters(content, hasCancelled);
+			this.renderFilters(listCol, hasCancelled);
 			if (hasCancelled) {
-				content.createDiv({
+				listCol.createDiv({
 					cls: "ioto-chart-bucket-hint ioto-chart-bucket-cancelled-hint",
 					text: t("CHART_BUCKET_CANCELLED_HINT"),
 				});
 			}
 		}
 
-		this.listEl = content.createDiv({ cls: "ioto-chart-bucket-list" });
+		this.listEl = listCol.createDiv({ cls: "ioto-chart-bucket-list" });
 		this.renderList();
 
 		if (payload.relatedTotal > payload.refs.length) {
-			content.createDiv({
+			listCol.createDiv({
 				cls: "ioto-chart-bucket-truncated",
 				text: t("CHART_BUCKET_TRUNCATED", [
 					String(payload.refs.length),
@@ -249,6 +329,7 @@ export class ChartBucketModal extends Modal {
 	private renderList(): void {
 		const host = this.listEl;
 		if (!host) return;
+		this.rowTargets.clear();
 		host.empty();
 		const base = this.filterByMarker();
 		const query = normalizeQuery(this.query);
@@ -341,6 +422,11 @@ export class ChartBucketModal extends Modal {
 			cls: "ioto-chart-bucket-row",
 			attr: { tabindex: "0", role: "link" },
 		});
+		const target = bucketRefToTarget(ref);
+		this.rowTargets.set(row, target);
+		if (samePreviewTarget(this.pane?.currentTarget(), target)) {
+			row.addClass("is-active");
+		}
 
 		if (ref.kind === "task") {
 			row.setAttr("data-task", bucketTaskChar(ref.marker));
@@ -391,24 +477,29 @@ export class ChartBucketModal extends Modal {
 			if (ref.path) this.options.reveal(ref.path);
 		});
 
-		const activate = (): void => {
+		const openTarget = (): void => {
 			if (!ref.path) return;
-			this.options.openTask(
-				ref.path,
-				ref.kind === "task" ? ref.line : undefined,
-				ref.kind !== "task",
-			);
+			const args = bucketOpenArgs(ref);
+			this.options.openTask(args.path, args.line, args.newTab);
+		};
+		const previewTarget = (): void => {
+			if (!ref.path) return;
+			this.pane?.open(target);
 		};
 		row.addEventListener("click", (event) => {
 			if ((event.target as HTMLElement | null)?.closest("button, input")) {
 				return;
 			}
-			activate();
+			if (!ref.path) return;
+			if (clickActionFor(event) === "open") openTarget();
+			else previewTarget();
 		});
 		row.addEventListener("keydown", (event) => {
 			if (event.key !== "Enter" && event.key !== " ") return;
 			event.preventDefault();
-			activate();
+			if (!ref.path) return;
+			if (clickActionFor(event) === "open") openTarget();
+			else previewTarget();
 		});
 	}
 

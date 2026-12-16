@@ -23,7 +23,9 @@ import type {
 	ProjectPendingTask,
 	ProjectProgressGroup,
 } from "../metrics/types";
-import { applyModalShell } from "./modal-shell";
+import { NotePreviewPane } from "./note-preview-pane";
+import { applyModalShell, leaveModalFullscreen } from "./modal-shell";
+import { clickActionFor } from "./preview-target";
 
 const MAX_MARKDOWN_ROWS = 100;
 
@@ -45,6 +47,11 @@ export interface ProjectTasksModalOptions {
 	reveal(path: string): void;
 	/** Display label for a note path; falls back to the note basename. */
 	displayNameOf?: (path: string) => string;
+	resolvePreviewLink(
+		linktext: string,
+		sourcePath: string,
+	): { path: string } | null;
+	openExternalLink(href: string): void;
 }
 
 function isOverdue(dueDate: string | undefined): boolean {
@@ -58,6 +65,8 @@ function isOverdue(dueDate: string | undefined): boolean {
 
 export class ProjectTasksModal extends Modal {
 	private readonly renderHost = new Component();
+	private pane: NotePreviewPane | null = null;
+	private readonly noteGroups = new Map<HTMLElement, string>();
 
 	constructor(
 		app: App,
@@ -139,8 +148,26 @@ export class ProjectTasksModal extends Modal {
 			}
 		}
 
-		const body = contentEl.createDiv({
-			cls: "ioto-modal-body ioto-project-tasks-body",
+		const split = contentEl.createDiv({ cls: "ioto-split-body" });
+		const body = split.createDiv({
+			cls: "ioto-split-list ioto-modal-body ioto-project-tasks-body",
+		});
+		const paneHost = split.createDiv({ cls: "ioto-split-pane" });
+		this.noteGroups.clear();
+		this.pane?.destroy();
+		this.pane = new NotePreviewPane({
+			app: this.app,
+			modal: this,
+			containerEl: paneHost,
+			openEntry: (target) => {
+				this.close();
+				this.options.openTask(target.path, 0, false);
+			},
+			resolveLink: (linktext, sourcePath) =>
+				this.options.resolvePreviewLink(linktext, sourcePath),
+			openExternalLink: (href) =>
+				this.options.openExternalLink(href),
+			onChange: () => this.syncActiveGroups(),
 		});
 		if (pendingTotal === 0) {
 			this.renderEmpty(body, group.bucket.total, ratio);
@@ -187,8 +214,39 @@ export class ProjectTasksModal extends Modal {
 	}
 
 	onClose(): void {
+		this.pane?.destroy();
+		this.pane = null;
+		this.noteGroups.clear();
 		this.contentEl.empty();
 		this.renderHost.unload();
+	}
+
+	onEscapeKey(event: KeyboardEvent): void {
+		if (this.pane?.back()) {
+			event.preventDefault();
+			event.stopPropagation();
+			return;
+		}
+		if (leaveModalFullscreen(this)) {
+			event.preventDefault();
+			event.stopPropagation();
+			return;
+		}
+		if (typeof super.onEscapeKey === "function") {
+			super.onEscapeKey(event);
+			return;
+		}
+		this.close();
+	}
+
+	private syncActiveGroups(): void {
+		const currentPath = this.pane?.currentTarget()?.path ?? "";
+		for (const [section, path] of this.noteGroups) {
+			section.toggleClass(
+				"is-active",
+				currentPath.length > 0 && path === currentPath,
+			);
+		}
 	}
 
 	private renderEmpty(
@@ -219,6 +277,10 @@ export class ProjectTasksModal extends Modal {
 			const section = host.createDiv({
 				cls: "ioto-project-tasks-note-group",
 			});
+			this.noteGroups.set(section, note.path);
+			if (this.pane?.currentTarget()?.path === note.path) {
+				section.addClass("is-active");
+			}
 			const header = section.createDiv({ cls: "ioto-project-tasks-note" });
 			const label =
 				this.options.displayNameOf?.(note.path) ?? note.basename;
@@ -231,12 +293,12 @@ export class ProjectTasksModal extends Modal {
 			link.addEventListener("click", (event) => {
 				event.preventDefault();
 				event.stopPropagation();
-				this.close();
-				this.options.openTask(
-					note.path,
-					0,
-					event.metaKey || event.ctrlKey,
-				);
+				if (clickActionFor(event) === "open") {
+					this.close();
+					this.options.openTask(note.path, 0, true);
+					return;
+				}
+				this.pane?.open({ path: note.path, label, kind: "note" });
 			});
 			link.addEventListener("mouseover", (event) => {
 				this.app.workspace.trigger("hover-link", {
