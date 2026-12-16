@@ -25,6 +25,7 @@ import {
 	fieldAxisFor,
 } from "../../dashboard/dataset/field-roles";
 import { parseArrange } from "../../dashboard/dataset/presentation";
+import { COLOR_PRESETS, isSafeColor, swatchHexOf } from "../../dashboard/color";
 import { settingsOf } from "../../dashboard/style-settings";
 import { buildArrangeEditor } from "../../dashboard/ui/arrange-editor";
 import type { DashboardComponentConfig } from "../../dashboard/types";
@@ -122,6 +123,8 @@ export class ComponentInspector {
 		string,
 		{
 			input: HTMLInputElement;
+			text: HTMLInputElement;
+			preset: HTMLSelectElement;
 			reset: HTMLButtonElement;
 			row: HTMLElement;
 			setting: ComponentSetting;
@@ -724,27 +727,83 @@ export class ComponentInspector {
 					type: "color",
 					attr: { "aria-label": t(setting.labelKey as LabelKey) },
 				});
+				const controls = field.createDiv({
+					cls: "ioto-inspector-row ioto-inspector-color-controls",
+				});
+				const text = controls.createEl("input", {
+					type: "text",
+					cls: "ioto-inspector-color-text",
+					attr: {
+						"aria-label": t(setting.labelKey as LabelKey),
+						spellcheck: "false",
+						placeholder: t("SETTING_STYLE_COLOR_PLACEHOLDER"),
+					},
+				});
+				const preset = controls.createEl("select", {
+					cls: "ioto-inspector-color-preset",
+					attr: {
+						"aria-label": t("SETTING_STYLE_COLOR_PRESET"),
+						title: t("SETTING_STYLE_COLOR_PRESET"),
+					},
+				});
+				preset.createEl("option", {
+					value: "",
+					text: t("SETTING_STYLE_COLOR_PRESET_PLACEHOLDER"),
+				});
+				for (const value of COLOR_PRESETS) {
+					preset.createEl("option", { value, text: value });
+				}
 				// Unset colours show a placeholder swatch and hide the reset button.
 				const apply = (stored: unknown): void => {
-					const hasValue = typeof stored === "string";
-					input.value = hasValue ? stored : COLOR_PLACEHOLDER;
-					row.toggleClass("is-unset", !hasValue);
-					reset.hidden = !hasValue;
+					const valid = isSafeColor(stored);
+					const hex = valid ? swatchHexOf(stored) : null;
+					input.value = hex ?? COLOR_PLACEHOLDER;
+					row.toggleClass("is-unset", !valid);
+					reset.hidden = !valid;
+					if (text.ownerDocument.activeElement !== text) {
+						text.value = valid ? stored : "";
+					}
+					const presetValue =
+						valid &&
+						(COLOR_PRESETS as readonly string[]).includes(stored)
+							? stored
+							: "";
+					preset.value = presetValue;
 				};
 				apply(this.storedSettingValue(state, setting));
 				input.disabled = !state.editable;
+				text.disabled = !state.editable;
+				preset.disabled = !state.editable;
 				reset.disabled = !state.editable;
-				const queryIds = new Set(
-					state.queries.map((query) => query.id),
-				);
+				const queryIds = new Set(state.queries.map((query) => query.id));
+				const commit = (raw: string): void => {
+					const value = raw.trim();
+					const patch = coerceSettingValue(setting, value, queryIds);
+					if (Object.keys(patch).length === 0) {
+						apply(this.storedSettingValue(state, setting));
+						return;
+					}
+					this.deps.patch(patch);
+					apply(value);
+				};
 				input.addEventListener("change", () => {
-					const patch = coerceSettingValue(
-						setting,
-						input.value,
-						queryIds,
-					);
-					if (Object.keys(patch).length > 0) this.deps.patch(patch);
-					apply(input.value);
+					commit(input.value);
+				});
+				text.addEventListener("change", () => {
+					commit(text.value);
+				});
+				text.addEventListener("blur", () => {
+					commit(text.value);
+				});
+				text.addEventListener("keydown", (event) => {
+					if (event.key === "Enter") {
+						event.preventDefault();
+						commit(text.value);
+					}
+				});
+				preset.addEventListener("change", () => {
+					if (!preset.value) return;
+					commit(preset.value);
 				});
 				reset.onClickEvent(() => {
 					// `undefined` removes the options key, restoring the theme.
@@ -755,6 +814,8 @@ export class ComponentInspector {
 				});
 				this.colorRefs.set(setting.key, {
 					input,
+					text,
+					preset,
 					reset,
 					row,
 					setting,
@@ -1425,16 +1486,26 @@ export class ComponentInspector {
 			input.disabled = !state.editable;
 		}
 		for (const [, entry] of this.colorRefs) {
-			const { input, reset, row, setting } = entry;
+			const { input, text, preset, reset, row, setting } = entry;
 			const stored = this.storedSettingValue(state, setting);
-			const hasValue = typeof stored === "string";
-			if (hasValue && input.ownerDocument.activeElement !== input) {
-				input.value = stored;
+			const valid = isSafeColor(stored);
+			const hex = valid ? swatchHexOf(stored) : null;
+			if (valid && input.ownerDocument.activeElement !== input) {
+				input.value = hex ?? COLOR_PLACEHOLDER;
 			}
-			if (!hasValue) input.value = COLOR_PLACEHOLDER;
-			row.toggleClass("is-unset", !hasValue);
-			reset.hidden = !hasValue;
+			if (!valid) input.value = COLOR_PLACEHOLDER;
+			if (text.ownerDocument.activeElement !== text) {
+				text.value = valid ? stored : "";
+			}
+			preset.value =
+				valid && (COLOR_PRESETS as readonly string[]).includes(stored)
+					? stored
+					: "";
+			row.toggleClass("is-unset", !valid);
+			reset.hidden = !valid;
 			input.disabled = !state.editable;
+			text.disabled = !state.editable;
+			preset.disabled = !state.editable;
 			reset.disabled = !state.editable;
 		}
 		for (const [, entry] of this.targetRefs) {

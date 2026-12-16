@@ -43,9 +43,15 @@ import {
 } from "../dashboard/base-views";
 import {
 	MAX_CONTAINER_DEPTH,
+	collectComponentIds,
 	containsComponent,
 	findComponentLocation,
 } from "../dashboard/hierarchy";
+import { uniqueId } from "../dashboard/schema";
+import {
+	captureComponentConfig,
+	sanitizePastedConfig,
+} from "../dashboard/component-clipboard";
 import {
 	datasetKey,
 	type DataObject,
@@ -250,6 +256,8 @@ export class CustomDashboardView extends ItemView {
 		.slice(2, 8)}`;
 	private selectedComponentId: string | null = null;
 	private readonly arrangeSessions = new Map<string, ArrangeSession>();
+	/** 查看态被折叠的容器；仅会话内有效，重载/重开视图即复位。 */
+	private readonly collapsedContainers = new Set<string>();
 	private controller: ComponentInspectorController | null = null;
 	private inspectorEl: HTMLElement | null = null;
 	private inspector: InspectorPanel | null = null;
@@ -703,6 +711,12 @@ export class CustomDashboardView extends ItemView {
 		});
 
 		const manage = toolbar.createDiv({ cls: "ioto-dashboard-manage" });
+		this.addIconToolbarButton(
+			manage,
+			"refresh-cw",
+			t("DASHBOARD_REFRESH_ALL"),
+			() => this.refreshAllSources(),
+		);
 		this.addIconToolbarButton(
 			manage,
 			"layout-template",
@@ -2063,6 +2077,12 @@ export class CustomDashboardView extends ItemView {
 		button.onClickEvent((event) => onClick(event, button));
 	}
 
+	private refreshAllSources(): void {
+		this.hub?.refreshNow();
+		void this.plugin.aiRunsSource?.tick();
+		void this.plugin.aiScheduleSource?.tick();
+	}
+
 	private openManageMenu(
 		event: MouseEvent,
 		button: HTMLButtonElement,
@@ -2074,11 +2094,7 @@ export class CustomDashboardView extends ItemView {
 			item
 				.setTitle(t("DASHBOARD_REFRESH_ALL"))
 				.setIcon("refresh-cw")
-				.onClick(() => {
-					this.hub?.refreshNow();
-					void this.plugin.aiRunsSource?.tick();
-					void this.plugin.aiScheduleSource?.tick();
-				}),
+				.onClick(() => this.refreshAllSources()),
 		);
 		menu.addItem((item) =>
 			item
@@ -2191,6 +2207,29 @@ export class CustomDashboardView extends ItemView {
 				.setIcon("copy")
 				.onClick(() => void this.duplicateSelectedComponent()),
 		);
+		if (config.type !== "container" && this.registry.get(config.type)) {
+			menu.addItem((item) =>
+				item
+					.setTitle(t("DASHBOARD_COPY_COMPONENT_CONFIG"))
+					.setIcon("copy")
+					.onClick(() => this.copyComponentConfig(config)),
+			);
+		}
+		if (this.plugin.componentClipboard) {
+			const intoContainer = config.type === "container" && depth === 0;
+			menu.addItem((item) =>
+				item
+					.setTitle(
+						t(
+							intoContainer
+								? "DASHBOARD_PASTE_CONFIG_INTO_CONTAINER"
+								: "DASHBOARD_PASTE_COMPONENT_CONFIG",
+						),
+					)
+					.setIcon("clipboard-paste")
+					.onClick(() => void this.pasteComponentConfig()),
+			);
+		}
 		if (depth === 0) {
 			menu.addItem((item) =>
 				item
@@ -2391,6 +2430,21 @@ export class CustomDashboardView extends ItemView {
 		if (style.fg) card.style.setProperty("--ioto-card-fg", style.fg);
 		if (style.bg) card.style.setProperty("--ioto-card-bg", style.bg);
 		if (style.align) card.style.setProperty("--ioto-card-align", style.align);
+		if (style.radius !== undefined) {
+			card.style.setProperty("--ioto-card-radius", `${style.radius}px`);
+		}
+		if (style.padding !== undefined) {
+			card.style.setProperty("--ioto-card-padding", `${style.padding}px`);
+		}
+		if (style.borderWidth !== undefined) {
+			card.style.setProperty(
+				"--ioto-card-border-width",
+				`${style.borderWidth}px`,
+			);
+		}
+		if (style.borderColor) {
+			card.style.setProperty("--ioto-card-border-color", style.borderColor);
+		}
 		card.toggleClass("has-custom-fg", Boolean(style.fg));
 		card.toggleClass("has-custom-bg", Boolean(style.bg));
 		const size = clampSize(config.w, config.h, this.boundsFor(config));
@@ -2425,6 +2479,14 @@ export class CustomDashboardView extends ItemView {
 			this.editMode,
 			definition?.acceptsChildren === true,
 		);
+		const containerCollapsible =
+			!this.editMode &&
+			config.type === "container" &&
+			!hideTitle &&
+			scope !== this.zoomScope;
+		const collapsed =
+			containerCollapsible && this.collapsedContainers.has(config.id);
+		if (collapsed) card.addClass("is-collapsed");
 		const header = card.createDiv({ cls: "ioto-dashboard-card-header" });
 		header.toggleClass("is-title-overlay", hideTitle);
 		card.toggleClass("is-title-hidden", hideTitle);
@@ -2444,6 +2506,9 @@ export class CustomDashboardView extends ItemView {
 				cls: "ioto-dashboard-card-title",
 				text: this.titleOf(config, definition),
 			});
+			if (containerCollapsible) {
+				this.renderCollapseButton(header, config, collapsed);
+			}
 		}
 		if (this.editMode && !bare && config.type !== "container") {
 			this.renderRenameButton(header, config);
@@ -2484,6 +2549,14 @@ export class CustomDashboardView extends ItemView {
 							() => void this.copyComponentImageToClipboard(config, card),
 						),
 				);
+				if (config.type !== "container" && this.registry.get(config.type)) {
+					menu.addItem((item) =>
+						item
+							.setTitle(t("DASHBOARD_COPY_COMPONENT_CONFIG"))
+							.setIcon("copy")
+							.onClick(() => this.copyComponentConfig(config)),
+					);
+				}
 				// 放大按钮改为悬浮显现后，右键菜单补一个常驻入口保住可发现性。
 				if (grid === this.gridEl && zoomEnabledFor(config)) {
 					menu.addItem((item) =>
@@ -2491,6 +2564,24 @@ export class CustomDashboardView extends ItemView {
 							.setTitle(t("ACTION_ZOOM"))
 							.setIcon("maximize")
 							.onClick(() => this.openComponentZoom(config.id)),
+					);
+				}
+				if (containerCollapsible) {
+					menu.addItem((item) =>
+						item
+							.setTitle(
+								t(
+									collapsed
+										? "CONTAINER_EXPAND"
+										: "CONTAINER_COLLAPSE",
+								),
+							)
+							.setIcon(
+								collapsed ? "chevron-right" : "chevron-down",
+							)
+							.onClick(() =>
+								this.toggleContainerCollapsed(config.id),
+							),
 					);
 				}
 				menu.showAtMouseEvent(event);
@@ -2578,6 +2669,9 @@ export class CustomDashboardView extends ItemView {
 					sourcePath,
 				}),
 			executeCommand: (id) => this.app.commands.executeCommandById(id),
+			confirmAction: (options) => this.confirmAction(options),
+			runCommandWithContext: (options) =>
+				this.runCommandWithContext(options),
 			openPage: (pageId) => this.openPageById(pageId),
 			describeTarget: (picker, value) => this.describeTarget(picker, value),
 			openChartBucket: (payload) => this.openChartBucket(payload),
@@ -2688,6 +2782,14 @@ export class CustomDashboardView extends ItemView {
 				"--ioto-container-border-color",
 				vars.borderColor,
 			);
+		}
+		if (
+			!this.editMode &&
+			scope !== this.zoomScope &&
+			!titleHiddenInMode(config.options, false, true) &&
+			this.collapsedContainers.has(config.id)
+		) {
+			card.addClass("is-collapsed");
 		}
 		const nested = body.createDiv({
 			cls: "ioto-dashboard-grid is-nested",
@@ -2856,6 +2958,53 @@ export class CustomDashboardView extends ItemView {
 			el.removeClass("is-tools-revealed");
 		}
 		card.addClass("is-tools-revealed");
+	}
+
+	private renderCollapseButton(
+		header: HTMLElement,
+		config: DashboardComponentConfig,
+		collapsed: boolean,
+	): void {
+		const button = header.createEl("button", {
+			cls: "clickable-icon ioto-card-collapse",
+			attr: { type: "button", "data-action": "collapse" },
+		});
+		this.applyCollapseButtonState(button, collapsed);
+		button.onClickEvent((event) => {
+			event.stopPropagation();
+			this.toggleContainerCollapsed(config.id);
+		});
+	}
+
+	private applyCollapseButtonState(
+		button: HTMLButtonElement,
+		collapsed: boolean,
+	): void {
+		const label = t(collapsed ? "CONTAINER_EXPAND" : "CONTAINER_COLLAPSE");
+		button.setAttr("aria-expanded", collapsed ? "false" : "true");
+		button.setAttr("aria-label", label);
+		button.setAttr("title", label);
+		setTooltip(button, label);
+		setIcon(button, collapsed ? "chevron-right" : "chevron-down");
+	}
+
+	private toggleContainerCollapsed(containerId: string): void {
+		const collapsed = !this.collapsedContainers.has(containerId);
+		if (collapsed) this.collapsedContainers.add(containerId);
+		else this.collapsedContainers.delete(containerId);
+		for (const card of Array.from(
+			this.contentEl.querySelectorAll<HTMLElement>(
+				".ioto-dashboard-card.is-container",
+			),
+		)) {
+			if (card.dataset.componentId !== containerId) continue;
+			const button = card.querySelector<HTMLButtonElement>(
+				".ioto-card-collapse",
+			);
+			if (!button) continue;
+			card.toggleClass("is-collapsed", collapsed);
+			this.applyCollapseButtonState(button, collapsed);
+		}
 	}
 
 	private renderZoomButton(
@@ -3038,6 +3187,8 @@ export class CustomDashboardView extends ItemView {
 		}
 		const children = config.children ?? [];
 		if (children.length === 0) return;
+		// 折叠态不参与高度计算：先展开，再按内容量高度。
+		this.collapsedContainers.delete(componentId);
 
 		const vars = containerVarsOf(config.options);
 		const bounds = this.boundsFor(config);
@@ -3987,6 +4138,113 @@ export class CustomDashboardView extends ItemView {
 				page &&
 				findComponentLocation(page.components, id),
 		);
+	}
+
+	canCopySelectedComponentConfig(): boolean {
+		const id = this.selectedComponentId;
+		const page = this.activePage;
+		if (!this.editMode || !id || !page) return false;
+		const config = findComponentLocation(page.components, id)?.config;
+		return Boolean(
+			config && captureComponentConfig(config, this.registry),
+		);
+	}
+
+	copySelectedComponentConfig(): void {
+		if (!this.canCopySelectedComponentConfig()) return;
+		const page = this.activePage;
+		const id = this.selectedComponentId;
+		if (!page || !id) return;
+		const config = findComponentLocation(page.components, id)?.config;
+		if (config) this.copyComponentConfig(config);
+	}
+
+	private copyComponentConfig(config: DashboardComponentConfig): void {
+		const payload = captureComponentConfig(config, this.registry);
+		if (!payload) {
+			new Notice(t("DASHBOARD_COPY_COMPONENT_CONFIG_UNAVAILABLE"));
+			return;
+		}
+		this.plugin.componentClipboard = payload;
+		new Notice(t("DASHBOARD_COMPONENT_CONFIG_COPIED"));
+	}
+
+	canPasteComponentConfig(): boolean {
+		return Boolean(
+			this.editMode &&
+				this.activePage &&
+				this.plugin.componentClipboard,
+		);
+	}
+
+	async pasteComponentConfig(): Promise<void> {
+		if (!this.canPasteComponentConfig()) return;
+		const page = this.activePage;
+		const payload = this.plugin.componentClipboard;
+		if (!page || !payload) return;
+		const definition = this.registry.get(payload.type);
+		const taken = new Set(
+			(this.store?.dashboards ?? []).flatMap((dashboard) =>
+				dashboard.pages.flatMap((item) =>
+					collectComponentIds(item.components),
+				),
+			),
+		);
+		const newId = uniqueId(`component:${Date.now()}`, taken);
+		const sanitized = sanitizePastedConfig(payload, {
+			newId,
+			queries: this.queryRepository().list(),
+			definition,
+		});
+		if (!sanitized) {
+			new Notice(t("DASHBOARD_COMPONENT_CONFIG_PASTE_FAILED"));
+			return;
+		}
+		const { config, missingQuery } = sanitized;
+		const selectedId = this.selectedComponentId;
+		const selectedLocation = selectedId
+			? findComponentLocation(page.components, selectedId)
+			: null;
+		const intoContainer =
+			selectedLocation !== null &&
+			selectedLocation.depth === 0 &&
+			selectedLocation.config.type === "container" &&
+			config.type !== "container";
+		try {
+			if (intoContainer && selectedLocation) {
+				const columns = Math.max(
+					2,
+					containerColumnsOf(selectedLocation.config.options),
+				);
+				const fallback = definition?.createConfig(config.queryId);
+				const width = config.w ?? fallback?.w ?? columns;
+				config.w = Math.min(columns, Math.max(2, width));
+				const children = [
+					...(selectedLocation.config.children ?? []),
+					config,
+				];
+				this.store = await this.plugin.dashboardRepository.updateComponent(
+					page.id,
+					selectedLocation.config.id,
+					{ children },
+				);
+			} else {
+				this.store = await this.plugin.dashboardRepository.addComponent(
+					page.id,
+					config,
+				);
+			}
+		} catch (error) {
+			console.error("IOTO Dashboard: paste component config failed", error);
+			new Notice(t("DASHBOARD_COMPONENT_CONFIG_PASTE_FAILED"));
+			return;
+		}
+		this.render();
+		this.selectComponent(config.id);
+		if (missingQuery) {
+			new Notice(t("DASHBOARD_COMPONENT_CONFIG_QUERY_FALLBACK"));
+		}
+		new Notice(t("DASHBOARD_COMPONENT_CONFIG_PASTED"));
 	}
 
 	async duplicateSelectedComponent(): Promise<void> {
@@ -5263,6 +5521,92 @@ export class CustomDashboardView extends ItemView {
 			initialTarget,
 			this.plugin.getIndexConfig(),
 		).open();
+	}
+
+	private confirmAction(options: {
+		title: string;
+		message: string;
+	}): Promise<boolean> {
+		return new Promise((resolve) => {
+			let confirmed = false;
+			const modal = new ConfirmModal(
+				this.app,
+				options.title,
+				options.message,
+				() => {
+					confirmed = true;
+					resolve(true);
+				},
+			);
+			const previousOnClose = modal.onClose.bind(modal);
+			modal.onClose = () => {
+				previousOnClose();
+				if (!confirmed) resolve(false);
+			};
+			modal.open();
+		});
+	}
+
+	private async runCommandWithContext(options: {
+		commandId: string;
+		context: "none" | "note" | "active";
+		notePath?: string;
+		restoreOnFailure: boolean;
+	}): Promise<boolean> {
+		const commandId = options.commandId.trim();
+		if (!commandId) return false;
+		let targetFile: TFile | null = null;
+		if (options.context === "note") {
+			const path = options.notePath?.trim() ?? "";
+			const node = path
+				? this.app.vault.getAbstractFileByPath(path)
+				: null;
+			if (!(node instanceof TFile)) {
+				new Notice(t("BUTTON_COMMAND_NOTE_MISSING"));
+				return false;
+			}
+			targetFile = node;
+		} else if (options.context === "active") {
+			const active = this.app.workspace.getActiveFile();
+			if (!active) {
+				new Notice(t("BUTTON_COMMAND_NO_ACTIVE_NOTE"));
+				return false;
+			}
+			targetFile = active;
+		}
+		const previousFile = this.app.workspace.getActiveFile();
+		const previousLeaf = this.app.workspace.getMostRecentLeaf();
+		let openedLeaf: WorkspaceLeaf | null = null;
+		const restore = async (): Promise<void> => {
+			if (!options.restoreOnFailure) return;
+			if (openedLeaf) {
+				openedLeaf.detach();
+				openedLeaf = null;
+			}
+			if (previousLeaf && previousFile) {
+				await previousLeaf.openFile(previousFile, { active: true });
+			} else if (previousLeaf) {
+				this.app.workspace.setActiveLeaf(previousLeaf);
+			}
+		};
+		try {
+			if (targetFile) {
+				openedLeaf = this.app.workspace.getLeaf("tab");
+				await openedLeaf.openFile(targetFile, { active: true });
+			}
+			const ok =
+				this.app.commands.executeCommandById(commandId) === true;
+			if (!ok) await restore();
+			return ok;
+		} catch (error) {
+			console.error(
+				"IOTO Dashboard: button command context failed",
+				commandId,
+				error,
+			);
+			await restore();
+			return false;
+		}
 	}
 
 	private async openNote(

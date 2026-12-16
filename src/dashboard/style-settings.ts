@@ -1,5 +1,6 @@
 import type { ComponentDefinition, ComponentSetting } from "./registry";
 import type { DashboardComponentConfig } from "./types";
+import { isSafeColor } from "./color";
 
 /**
  * Style option keys. `createConfig` only ever writes `surface` (and only for
@@ -10,9 +11,12 @@ export const STYLE_SETTING_KEYS = [
 	"textAlign",
 	"textColor",
 	"backgroundColor",
+	"cardRadius",
+	"cardPadding",
+	"cardBorderWidth",
+	"cardBorderColor",
 ] as const;
 
-const COLOR_PATTERN = /^#[0-9a-fA-F]{6}$/;
 const ALIGNMENTS = ["left", "center", "right"] as const;
 type TextAlign = (typeof ALIGNMENTS)[number];
 
@@ -52,10 +56,6 @@ function isAlignment(value: unknown): value is TextAlign {
 		typeof value === "string" &&
 		(ALIGNMENTS as readonly string[]).includes(value)
 	);
-}
-
-function isColor(value: unknown): value is string {
-	return typeof value === "string" && COLOR_PATTERN.test(value);
 }
 
 /**
@@ -121,6 +121,59 @@ export const STYLE_SETTINGS: ComponentSetting[] = [
 		when: (config) =>
 			config.type !== "timeline" &&
 			!(config.type === "markdown" && cardSurfaceOf(config.options) === "plain"),
+	},
+	{
+		key: "cardRadius",
+		kind: "number",
+		group: "style",
+		min: 0,
+		max: 24,
+		fallback: 10,
+		labelKey: "SETTING_CARD_RADIUS",
+		hintKey: "SETTING_CARD_RADIUS_HINT",
+		target: "options",
+		when: (config) =>
+			config.type !== "container" &&
+			cardSurfaceOf(config.options) === "card",
+	},
+	{
+		key: "cardPadding",
+		kind: "number",
+		group: "style",
+		min: 0,
+		max: 32,
+		fallback: 12,
+		labelKey: "SETTING_CARD_PADDING",
+		hintKey: "SETTING_CARD_PADDING_HINT",
+		target: "options",
+		when: (config) =>
+			config.type !== "container" &&
+			cardSurfaceOf(config.options) === "card",
+	},
+	{
+		key: "cardBorderWidth",
+		kind: "number",
+		group: "style",
+		min: 0,
+		max: 4,
+		fallback: 1,
+		labelKey: "SETTING_CARD_BORDER_WIDTH",
+		hintKey: "SETTING_CARD_BORDER_WIDTH_HINT",
+		target: "options",
+		when: (config) =>
+			config.type !== "container" &&
+			cardSurfaceOf(config.options) === "card",
+	},
+	{
+		key: "cardBorderColor",
+		kind: "color",
+		group: "style",
+		labelKey: "SETTING_CARD_BORDER_COLOR",
+		hintKey: "SETTING_CARD_BORDER_COLOR_HINT",
+		target: "options",
+		when: (config) =>
+			config.type !== "container" &&
+			cardSurfaceOf(config.options) === "card",
 	},
 ];
 
@@ -196,6 +249,10 @@ export interface CardStyleVars {
 	align?: TextAlign;
 	/** 恒有值；缺省或非法值回落 `card`。 */
 	surface: CardSurface;
+	radius?: number;
+	padding?: number;
+	borderWidth?: number;
+	borderColor?: string;
 }
 
 /** Container layout defaults; `createConfig` writes the same values. */
@@ -263,8 +320,30 @@ export function containerVarsOf(
 		radius: containerNumber(options, "radius"),
 	};
 	const borderColor = options?.borderColor;
-	if (isColor(borderColor)) vars.borderColor = borderColor;
+	if (isSafeColor(borderColor)) vars.borderColor = borderColor;
 	return vars;
+}
+
+const CARD_LIMITS = {
+	cardRadius: [0, 24],
+	cardPadding: [0, 32],
+	cardBorderWidth: [0, 4],
+} as const;
+
+function cardNumber(
+	options: Record<string, string | number | boolean> | undefined,
+	key: keyof typeof CARD_LIMITS,
+): number | undefined {
+	const raw = options?.[key];
+	const parsed =
+		typeof raw === "number"
+			? raw
+			: typeof raw === "string" && raw.trim() !== ""
+				? Number(raw)
+				: Number.NaN;
+	if (!Number.isFinite(parsed)) return undefined;
+	const [min, max] = CARD_LIMITS[key];
+	return Math.min(max, Math.max(min, Math.round(parsed)));
 }
 
 /**
@@ -276,10 +355,18 @@ export function cardStyleVars(
 ): CardStyleVars {
 	const vars: CardStyleVars = { surface: cardSurfaceOf(options) };
 	const fg = options?.textColor;
-	if (isColor(fg)) vars.fg = fg;
+	if (isSafeColor(fg)) vars.fg = fg;
 	const bg = options?.backgroundColor;
-	if (isColor(bg)) vars.bg = bg;
+	if (isSafeColor(bg)) vars.bg = bg;
 	const align = options?.textAlign;
 	if (isAlignment(align)) vars.align = align;
+	const radius = cardNumber(options, "cardRadius");
+	if (radius !== undefined) vars.radius = radius;
+	const padding = cardNumber(options, "cardPadding");
+	if (padding !== undefined) vars.padding = padding;
+	const borderWidth = cardNumber(options, "cardBorderWidth");
+	if (borderWidth !== undefined) vars.borderWidth = borderWidth;
+	const borderColor = options?.cardBorderColor;
+	if (isSafeColor(borderColor)) vars.borderColor = borderColor;
 	return vars;
 }

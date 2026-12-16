@@ -114,7 +114,7 @@ test('createConfig writes only the default plain surface, never other style opti
 	}
 });
 
-test('coerceSettingValue accepts only alignments and hex colors', () => {
+test('coerceSettingValue accepts alignments and safe colors (hex or CSS var)', () => {
 	const align = styleSetting('textAlign');
 	for (const value of ['left', 'center', 'right']) {
 		assert.deepEqual(coerceSettingValue(align, value, new Set()), {
@@ -124,16 +124,102 @@ test('coerceSettingValue accepts only alignments and hex colors', () => {
 	assert.deepEqual(coerceSettingValue(align, 'justify', new Set()), {});
 	assert.deepEqual(coerceSettingValue(align, 1, new Set()), {});
 
-	for (const key of ['textColor', 'backgroundColor']) {
+	for (const key of ['textColor', 'backgroundColor', 'cardBorderColor']) {
 		const setting = styleSetting(key);
-		assert.deepEqual(
-			coerceSettingValue(setting, '#a1b2c3', new Set()),
-			{ options: { [key]: '#a1b2c3' } },
-		);
-		assert.deepEqual(coerceSettingValue(setting, 'red', new Set()), {});
-		assert.deepEqual(coerceSettingValue(setting, '#abc', new Set()), {});
-		assert.deepEqual(coerceSettingValue(setting, undefined, new Set()), {});
+		for (const value of [
+			'#a1b2c3',
+			'#abc',
+			'#a1b2c3d4',
+			'var(--text-accent)',
+		]) {
+			assert.deepEqual(
+				coerceSettingValue(setting, value, new Set()),
+				{ options: { [key]: value } },
+				`${key} accepts ${value}`,
+			);
+		}
+		for (const value of [
+			'red',
+			'rgb(1, 2, 3)',
+			'#abcd',
+			'var(--bad value)',
+			'url(https://example.com)',
+			undefined,
+		]) {
+			assert.deepEqual(
+				coerceSettingValue(setting, value, new Set()),
+				{},
+				`${key} rejects ${String(value)}`,
+			);
+		}
 	}
+});
+
+test('card style settings only show on card-surface non-containers', () => {
+	for (const key of [
+		'cardRadius',
+		'cardPadding',
+		'cardBorderWidth',
+		'cardBorderColor',
+	]) {
+		const setting = styleSetting(key);
+		assert.equal(setting.target, 'options', key);
+		assert.equal(
+			setting.when({ type: 'container', options: {} }),
+			false,
+			`${key} hidden for container`,
+		);
+		assert.equal(setting.when({ type: 'kpi', options: {} }), true, key);
+		assert.equal(
+			setting.when({ type: 'kpi', options: { surface: 'card' } }),
+			true,
+			key,
+		);
+		assert.equal(
+			setting.when({ type: 'kpi', options: { surface: 'flat' } }),
+			false,
+			`${key} hidden for flat`,
+		);
+		assert.equal(
+			setting.when({ type: 'markdown', options: { surface: 'plain' } }),
+			false,
+			`${key} hidden for plain`,
+		);
+	}
+	const radius = styleSetting('cardRadius');
+	assert.deepEqual(
+		{ kind: radius.kind, min: radius.min, max: radius.max, fallback: radius.fallback },
+		{ kind: 'number', min: 0, max: 24, fallback: 10 },
+	);
+	const padding = styleSetting('cardPadding');
+	assert.deepEqual(
+		{ kind: padding.kind, min: padding.min, max: padding.max, fallback: padding.fallback },
+		{ kind: 'number', min: 0, max: 32, fallback: 12 },
+	);
+	const border = styleSetting('cardBorderWidth');
+	assert.deepEqual(
+		{ kind: border.kind, min: border.min, max: border.max, fallback: border.fallback },
+		{ kind: 'number', min: 0, max: 4, fallback: 1 },
+	);
+});
+
+test('card style number coercion rounds and clamps', () => {
+	assert.deepEqual(
+		coerceSettingValue(styleSetting('cardRadius'), '30', new Set()),
+		{ options: { cardRadius: 24 } },
+	);
+	assert.deepEqual(
+		coerceSettingValue(styleSetting('cardPadding'), '12.6', new Set()),
+		{ options: { cardPadding: 13 } },
+	);
+	assert.deepEqual(
+		coerceSettingValue(styleSetting('cardBorderWidth'), '-2', new Set()),
+		{ options: { cardBorderWidth: 0 } },
+	);
+	assert.deepEqual(
+		coerceSettingValue(styleSetting('cardRadius'), ' ', new Set()),
+		{ options: { cardRadius: undefined } },
+	);
 });
 
 test('cardStyleVars returns only valid values and always reports a surface', () => {
@@ -144,16 +230,33 @@ test('cardStyleVars returns only valid values and always reports a surface', () 
 			textColor: '#112233',
 			backgroundColor: '#445566',
 			textAlign: 'center',
+			cardRadius: 14,
+			cardPadding: '16',
+			cardBorderWidth: 2,
+			cardBorderColor: 'var(--text-accent)',
 		}),
-		{ surface: 'card', fg: '#112233', bg: '#445566', align: 'center' },
+		{
+			surface: 'card',
+			fg: '#112233',
+			bg: '#445566',
+			align: 'center',
+			radius: 14,
+			padding: 16,
+			borderWidth: 2,
+			borderColor: 'var(--text-accent)',
+		},
 	);
 	assert.deepEqual(
 		cardStyleVars({
 			textColor: '12px',
-			backgroundColor: '#abc',
+			backgroundColor: 'rgb(1, 2, 3)',
 			textAlign: 'middle',
+			cardRadius: '99',
+			cardPadding: -5,
+			cardBorderWidth: '3.6',
+			cardBorderColor: 'red',
 		}),
-		{ surface: 'card' },
+		{ surface: 'card', radius: 24, padding: 0, borderWidth: 4 },
 	);
 	assert.deepEqual(cardStyleVars({ surface: 'flat' }), { surface: 'flat' });
 	assert.deepEqual(cardStyleVars({ surface: 'bogus' }), { surface: 'card' });

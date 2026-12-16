@@ -32,6 +32,7 @@ import { DashboardRepository } from "./dashboard/repository";
 import { dashboardCommandId } from "./dashboard/command-ids";
 import { DashboardTransfer } from "./dashboard/transfer";
 import type { DashboardStoreData } from "./dashboard/types";
+import type { ComponentClipboardPayload } from "./dashboard/component-clipboard";
 import { DashboardPickerModal } from "./ui/dashboard-picker";
 import { TemplateCenterModal } from "./ui/template-center-modal";
 import {
@@ -57,6 +58,8 @@ export default class IotoDashboardPlugin extends Plugin {
 	dashboardRepository: DashboardRepository;
 	snapshotStore: SnapshotStore;
 	transfer!: DashboardTransfer;
+	/** 组件配置会话剪贴板：跨视图共享，不落盘，重载即清空。 */
+	componentClipboard: ComponentClipboardPayload | null = null;
 	readonly inspectorService = new DashboardInspectorService();
 	aiRunsSource: AiRunsSource;
 	aiScheduleSource: AiScheduleSource;
@@ -338,6 +341,32 @@ export default class IotoDashboardPlugin extends Plugin {
 				);
 				if (!view?.canDuplicateSelected()) return false;
 				if (!checking) void view.duplicateSelectedComponent();
+				return true;
+			},
+		});
+
+		this.addCommand({
+			id: "copy-ioto-canvas-component-config",
+			name: t("COMMAND_COPY_COMPONENT_CONFIG"),
+			checkCallback: (checking: boolean) => {
+				const view = this.app.workspace.getActiveViewOfType(
+					CustomDashboardView,
+				);
+				if (!view?.canCopySelectedComponentConfig()) return false;
+				if (!checking) view.copySelectedComponentConfig();
+				return true;
+			},
+		});
+
+		this.addCommand({
+			id: "paste-ioto-canvas-component-config",
+			name: t("COMMAND_PASTE_COMPONENT_CONFIG"),
+			checkCallback: (checking: boolean) => {
+				const view = this.app.workspace.getActiveViewOfType(
+					CustomDashboardView,
+				);
+				if (!view?.canPasteComponentConfig()) return false;
+				if (!checking) void view.pasteComponentConfig();
 				return true;
 			},
 		});

@@ -209,10 +209,11 @@ const TRANSIENT_CLASSES = [
 	"is-dragging",
 	"is-drop-target",
 	"is-placeholder",
+	"is-collapsed",
 ];
 
 /** 查看态自带的操作按钮：导出图是成品，不该出现演示/编辑入口。 */
-const TRANSIENT_CONTROLS = [".ioto-card-zoom"];
+const TRANSIENT_CONTROLS = [".ioto-card-zoom", ".ioto-card-collapse"];
 
 /** 放大态 Modal 根类名（导出宿主进入等效放大态上下文时补挂）。 */
 const ZOOM_MODAL_CLASS = "ioto-dashboard-modal--component-zoom";

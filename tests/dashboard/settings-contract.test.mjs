@@ -74,9 +74,27 @@ test('every component declares settings whose keys are valid config fields', () 
 });
 
 test('setting fallbacks match the values createConfig writes', () => {
+	const optionalDefaults = new Set([
+		'confirm',
+		'commandContext',
+		'commandNotePath',
+		'restoreOnFailure',
+	]);
 	for (const component of COMPONENTS) {
 		const created = component.createConfig(component.defaultQueryId);
 		for (const setting of component.settings) {
+			if (optionalDefaults.has(setting.key)) {
+				const stored =
+					setting.target === 'options'
+						? created.options?.[setting.key]
+						: created[setting.key];
+				assert.equal(
+					stored,
+					undefined,
+					`${component.type} ${setting.key} stays unset`,
+				);
+				continue;
+			}
 			if (setting.kind === 'basis') {
 				assert.equal(created.basis, setting.fallback, `${component.type} basis fallback`);
 			}

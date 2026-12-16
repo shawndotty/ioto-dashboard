@@ -2,9 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { load } from '../data/helpers.mjs';
 
-const { buttonComponent, normalizeExternalUrl, contrastOn } = await load(
-	'../../src/dashboard/components/button.ts',
-);
+const { buttonComponent, normalizeExternalUrl, contrastOn, executeButtonAction } =
+	await load('../../src/dashboard/components/button.ts');
 
 const setting = (key) =>
 	buttonComponent.settings.find((item) => item.key === key);
@@ -50,6 +49,10 @@ test('button createConfig starts on a URL action with the card title hidden', ()
 	assert.equal(created.options.hideTitle, true);
 	assert.equal(created.options.surface, 'plain');
 	assert.equal('buttonColor' in created.options, false);
+	assert.equal('confirm' in created.options, false);
+	assert.equal('commandContext' in created.options, false);
+	assert.equal('commandNotePath' in created.options, false);
+	assert.equal('restoreOnFailure' in created.options, false);
 	assert.equal(created.w, 2);
 	assert.equal(created.h, 1);
 });
@@ -115,4 +118,149 @@ test('action-specific rows only show for their action type', () => {
 			);
 		}
 	}
+});
+
+test('confirm shows for every action while command context rows stay on commands', () => {
+	const confirm = setting('confirm');
+	assert.equal(confirm.kind, 'toggle');
+	assert.equal(confirm.target, 'options');
+	assert.equal(confirm.fallback, false);
+	for (const actionType of ['url', 'note', 'command', 'page']) {
+		assert.equal(shownFor('confirm', actionType), true, actionType);
+	}
+	const context = setting('commandContext');
+	assert.equal(context.kind, 'select');
+	assert.equal(context.target, 'options');
+	assert.equal(context.fallback, 'none');
+	assert.deepEqual(
+		context.options.map((option) => option.value),
+		['none', 'note', 'active'],
+	);
+	for (const actionType of ['url', 'note', 'page']) {
+		assert.equal(shownFor('commandContext', actionType), false, actionType);
+	}
+	assert.equal(shownFor('commandContext', 'command'), true);
+	const noteRow = setting('commandNotePath');
+	assert.equal(noteRow.kind, 'target');
+	assert.equal(noteRow.picker, 'note');
+	const shownWithContext = (key, actionType, commandContext) => {
+		const entry = setting(key);
+		return entry.when(
+			{ options: { actionType, commandContext } },
+			{},
+		);
+	};
+	assert.equal(shownWithContext('commandNotePath', 'command', 'note'), true);
+	assert.equal(shownWithContext('commandNotePath', 'command', 'none'), false);
+	assert.equal(shownWithContext('commandNotePath', 'command', 'active'), false);
+	assert.equal(shownWithContext('commandNotePath', 'url', 'note'), false);
+	const restore = setting('restoreOnFailure');
+	assert.equal(restore.kind, 'toggle');
+	assert.equal(restore.fallback, true);
+	assert.equal(shownWithContext('restoreOnFailure', 'command', 'note'), true);
+	assert.equal(shownWithContext('restoreOnFailure', 'command', 'active'), true);
+	assert.equal(shownWithContext('restoreOnFailure', 'command', 'none'), false);
+	assert.equal(shownWithContext('restoreOnFailure', 'command', undefined), false);
+	assert.equal(shownWithContext('restoreOnFailure', 'url', 'note'), false);
+});
+
+test('executeButtonAction cancels before running when confirmation is rejected', async () => {
+	const calls = [];
+	let confirmOptions = null;
+	await executeButtonAction(
+		{ actionType: 'note', notePath: 'A.md', confirm: true },
+		'Open A',
+		{
+			confirmAction: async (options) => {
+				confirmOptions = options;
+				return false;
+			},
+			openLink: (...args) => calls.push(args),
+		},
+	);
+	assert.ok(confirmOptions);
+	assert.match(confirmOptions.message, /Open A/);
+	assert.deepEqual(calls, []);
+});
+
+test('executeButtonAction runs the action after confirmation is accepted', async () => {
+	const calls = [];
+	await executeButtonAction(
+		{ actionType: 'note', notePath: 'A.md', confirm: true },
+		'Open A',
+		{
+			confirmAction: async () => true,
+			openLink: (...args) => calls.push(args),
+		},
+	);
+	assert.deepEqual(calls, [['A.md', undefined, true]]);
+});
+
+test('executeButtonAction bridges command context when available', async () => {
+	const calls = [];
+	await executeButtonAction(
+		{
+			actionType: 'command',
+			commandId: 'cmd:1',
+			commandContext: 'note',
+			commandNotePath: 'A.md',
+		},
+		'Run',
+		{
+			runCommandWithContext: async (options) => {
+				calls.push(options);
+				return true;
+			},
+			executeCommand: () => {
+				throw new Error('executeCommand should not be called');
+			},
+		},
+	);
+	assert.deepEqual(calls, [
+		{
+			commandId: 'cmd:1',
+			context: 'note',
+			notePath: 'A.md',
+			restoreOnFailure: true,
+		},
+	]);
+	calls.length = 0;
+	await executeButtonAction(
+		{
+			actionType: 'command',
+			commandId: 'cmd:2',
+			commandContext: 'active',
+			restoreOnFailure: false,
+		},
+		'Run',
+		{
+			runCommandWithContext: async (options) => {
+				calls.push(options);
+				return false;
+			},
+		},
+	);
+	assert.deepEqual(calls, [
+		{
+			commandId: 'cmd:2',
+			context: 'active',
+			notePath: undefined,
+			restoreOnFailure: false,
+		},
+	]);
+});
+
+test('executeButtonAction falls back to executeCommand when no context bridge is provided', async () => {
+	const ids = [];
+	await executeButtonAction(
+		{ actionType: 'command', commandId: 'cmd:3', commandContext: 'none' },
+		'Run',
+		{
+			executeCommand: (id) => {
+				ids.push(id);
+				return true;
+			},
+		},
+	);
+	assert.deepEqual(ids, ['cmd:3']);
 });

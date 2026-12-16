@@ -19,6 +19,7 @@ import { columnsForObject } from "./dataset/columns";
 import type { FieldAxis } from "./dataset/field-roles";
 import type { TimelineSourceRef } from "./dataset/timeline";
 import type { DashboardComponentConfig } from "./types";
+import { isSafeColor } from "./color";
 import type { AiRunsSnapshot } from "../services/ai-runs-source";
 import type { ScheduleBoard } from "../services/ai-schedule-source";
 import { t } from "../lang/helpers";
@@ -230,6 +231,15 @@ export interface ComponentRenderContext {
 	): void;
 	/** 执行一条已注册命令；返回 false 表示当前上下文不可执行。 */
 	executeCommand?(id: string): boolean;
+	/** 执行前弹出确认；返回用户是否确认。 */
+	confirmAction?(options: { title: string; message: string }): Promise<boolean>;
+	/** 先打开笔记上下文再执行命令；返回命令是否执行成功。 */
+	runCommandWithContext?(options: {
+		commandId: string;
+		context: "none" | "note" | "active";
+		notePath?: string;
+		restoreOnFailure: boolean;
+	}): Promise<boolean>;
 	/** 跳转到指定页面（同库切页 / 跨库激活），缺失时由宿主提示。 */
 	openPage?(pageId: string): void;
 	/** 把目标值解析成可读文案：笔记名 / 命令名 / `Dashboard / Page`。 */
@@ -479,9 +489,7 @@ export function coerceSettingValue(
 					} as Partial<DashboardComponentConfig>);
 		}
 		case "color": {
-			if (typeof raw !== "string" || !/^#[0-9a-fA-F]{6}$/.test(raw)) {
-				return {};
-			}
+			if (!isSafeColor(raw)) return {};
 			return setting.target === "options"
 				? { options: { [setting.key]: raw } }
 				: ({

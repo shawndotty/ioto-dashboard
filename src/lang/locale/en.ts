@@ -867,7 +867,7 @@ export default {
 	SETTING_TEXT_COLOR: "Text color",
 	SETTING_BACKGROUND_COLOR: "Background color",
 	SETTING_STYLE_COLOR_HINT:
-		"Overrides the theme, check contrast with the background. Leave unset to follow the theme.",
+		"Accepts a hex color (#rgb, #rrggbb) or var(--name). Check contrast with the background; leave unset to follow the theme.",
 	SETTING_STYLE_RESET_COLOR: "Reset to theme color",
 	SETTING_HIDE_TITLE: "Hide title",
 	SETTING_ENABLE_ZOOM: "Allow fullscreen zoom",
@@ -1231,4 +1231,51 @@ export default {
 	NOTE_PREVIEW_OPEN_FILE: "Open file",
 	NOTE_PREVIEW_LOADING: "Loading…",
 	NOTE_PREVIEW_MISSING: "Note unavailable or deleted",
+	SETTING_STYLE_COLOR_PLACEHOLDER: "#rrggbb or var(--name)",
+	SETTING_STYLE_COLOR_PRESET: "Theme color presets",
+	SETTING_STYLE_COLOR_PRESET_PLACEHOLDER: "Choose a theme color",
+	SETTING_CARD_RADIUS: "Corner radius",
+	SETTING_CARD_RADIUS_HINT: "Applies to the card surface only.",
+	SETTING_CARD_PADDING: "Card padding",
+	SETTING_CARD_PADDING_HINT:
+		"Padding inside the card body; the title bar is not configurable.",
+	SETTING_CARD_BORDER_WIDTH: "Border width",
+	SETTING_CARD_BORDER_WIDTH_HINT: "0 hides the border.",
+	SETTING_CARD_BORDER_COLOR: "Border color",
+	SETTING_CARD_BORDER_COLOR_HINT:
+		"Accepts a hex color or var(--name); leave unset to follow the theme.",
+	DASHBOARD_COPY_COMPONENT_CONFIG: "Copy component config",
+	DASHBOARD_PASTE_COMPONENT_CONFIG: "Paste component config",
+	DASHBOARD_PASTE_CONFIG_INTO_CONTAINER:
+		"Paste component config into container",
+	DASHBOARD_COMPONENT_CONFIG_COPIED: "Component config copied",
+	DASHBOARD_COMPONENT_CONFIG_PASTED: "Component config pasted",
+	DASHBOARD_COMPONENT_CONFIG_PASTE_FAILED:
+		"Could not paste component config",
+	DASHBOARD_COMPONENT_CONFIG_QUERY_FALLBACK:
+		"Original query not found; switched to the component's default query",
+	DASHBOARD_COPY_COMPONENT_CONFIG_UNAVAILABLE:
+		"This component config cannot be copied",
+	COMMAND_COPY_COMPONENT_CONFIG: "Copy the selected component config",
+	COMMAND_PASTE_COMPONENT_CONFIG: "Paste component config",
+	SETTING_BUTTON_CONFIRM: "Ask before running",
+	SETTING_BUTTON_CONFIRM_HINT:
+		"Shows a confirmation dialog before the action runs.",
+	BUTTON_CONFIRM_TITLE: "Run this button action?",
+	BUTTON_CONFIRM_MESSAGE: "Run “{0}”?",
+	SETTING_BUTTON_COMMAND_CONTEXT: "Command context",
+	SETTING_BUTTON_COMMAND_CONTEXT_HINT:
+		"Switch to a note before running the command so editor commands can work.",
+	BUTTON_COMMAND_CONTEXT_NONE: "Run directly (current page)",
+	BUTTON_COMMAND_CONTEXT_NOTE: "Switch to a chosen note",
+	BUTTON_COMMAND_CONTEXT_ACTIVE: "Switch to the active note",
+	SETTING_BUTTON_COMMAND_NOTE: "Context note",
+	SETTING_BUTTON_COMMAND_RESTORE: "Restore on failure",
+	SETTING_BUTTON_COMMAND_RESTORE_HINT:
+		"If the command cannot run, close the opened note and return to where you were.",
+	BUTTON_COMMAND_NOTE_MISSING: "Context note is missing",
+	BUTTON_COMMAND_NO_ACTIVE_NOTE:
+		"No active note to run the command on",
+	CONTAINER_COLLAPSE: "Collapse container",
+	CONTAINER_EXPAND: "Expand container",
 };

@@ -743,6 +743,18 @@
     overflow: hidden;
 }
 
+/* View-mode collapse is session-only: hide the body and keep the header on one row. */
+.ioto-custom-dashboard-view
+    .ioto-dashboard-card.is-container.is-collapsed
+    > .ioto-dashboard-card-body {
+    display: none;
+}
+
+.ioto-custom-dashboard-view
+    .ioto-dashboard-card.is-container.is-collapsed {
+    grid-row: span 1 !important;
+}
+
 .ioto-custom-dashboard-view .ioto-dashboard-grid.is-nested {
     flex: 1 1 auto;
     min-height: 0;
@@ -791,8 +803,9 @@
     flex-direction: column;
     min-height: 0;
     min-width: 0;
-    border: 1px solid var(--background-modifier-border);
-    border-radius: 10px;
+    border: var(--ioto-card-border-width, 1px) solid
+        var(--ioto-card-border-color, var(--background-modifier-border));
+    border-radius: var(--ioto-card-radius, 10px);
     background: var(--ioto-card-bg, var(--background-secondary));
     overflow: hidden;
 }
@@ -911,7 +924,7 @@
 .ioto-custom-dashboard-view .ioto-dashboard-card-body {
     flex: 1 1 auto;
     min-height: 0;
-    padding: 12px;
+    padding: var(--ioto-card-padding, 12px);
     overflow: auto;
 }
 
@@ -2924,7 +2937,18 @@ body.mod-macos.is-hidden-frameless:not(.is-fullscreen)
     display: none;
 }
 
-/* Nested grids collapse to one column; spans must reset or cards get squashed. */
+/* Grid collapses to one column on narrow viewports; spans must reset or cards get squashed. */
+.ioto-custom-dashboard-view.is-narrow
+    .ioto-dashboard-grid:not(.is-nested) {
+    grid-template-columns: minmax(0, 1fr);
+}
+
+.ioto-custom-dashboard-view.is-narrow
+    .ioto-dashboard-grid:not(.is-nested)
+    > .ioto-dashboard-card {
+    grid-column: span 1 !important;
+}
+
 .ioto-custom-dashboard-view.is-narrow .ioto-dashboard-grid.is-nested {
     grid-template-columns: minmax(0, 1fr);
 }
@@ -3264,6 +3288,24 @@ body.mod-macos.is-hidden-frameless:not(.is-fullscreen)
 
 .ioto-inspector-color-row.is-unset input[type="color"] {
     opacity: 0.55;
+}
+
+.ioto-inspector-color-controls {
+    display: flex;
+    align-items: center;
+    gap: var(--ioto-inspector-space-inline);
+}
+
+.ioto-inspector-color-controls .ioto-inspector-color-text {
+    flex: 1 1 60%;
+    min-width: 0;
+    width: auto;
+}
+
+.ioto-inspector-color-controls .ioto-inspector-color-preset {
+    flex: 1 1 40%;
+    min-width: 0;
+    width: auto;
 }
 
 .ioto-inspector-field > label.ioto-inspector-toggle {
