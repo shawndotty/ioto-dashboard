@@ -581,12 +581,13 @@ export class CustomDashboardView extends ItemView {
 		this.syncBanner();
 		this.syncPagesBar();
 		this.syncSubpagesBar();
+		// Publish before cards so cached page switches hydrate results first.
+		this.publishRequests();
 
 		const page = this.activePage;
 		if (!page || page.components.length === 0) {
 			this.teardownAllBaseEmbeds();
 			this.setEmptyVisible(true);
-			this.publishRequests();
 		} else {
 			this.setEmptyVisible(false);
 			const grid = this.ensureGrid();
@@ -594,7 +595,6 @@ export class CustomDashboardView extends ItemView {
 			this.syncCards(grid, page.components);
 			// 只在顶层扫：容器里的卡片构建时其嵌套网格还没入 DOM。
 			this.sweepBaseEmbeds();
-			this.publishRequests();
 		}
 
 		this.contentEl.scrollTop = scrollTop;

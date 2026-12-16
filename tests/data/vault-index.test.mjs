@@ -440,3 +440,61 @@ test('extra roots inside the four roots are ignored', async () => {
 	);
 	assert.equal(snapshot.extraPaths, undefined);
 });
+
+test('revision increments only when indexed content changes', async () => {
+	const file = makeFile('3-任务/a.md', '# 任务\n- [ ] one\n');
+	const tree = {
+		input: makeFolder('1-输入'),
+		output: makeFolder('2-输出'),
+		task: makeFolder('3-任务', [file]),
+		outcome: makeFolder('4-成果'),
+	};
+	const app = makeApp(tree);
+	const index = new VaultIndex(app, () => makeConfig());
+	await index.getSnapshot();
+	const start = index.getRevision();
+
+	await index.getSnapshot();
+	assert.equal(index.getRevision(), start);
+
+	index.invalidate('elsewhere/untracked.md');
+	index.remove('3-任务/missing.md');
+	assert.equal(index.getRevision(), start);
+
+	index.invalidate(file.path);
+	assert.equal(index.getRevision(), start + 1);
+	await index.getSnapshot();
+	assert.equal(index.getRevision(), start + 1);
+
+	file.content = '# 任务\n- [ ] two\n';
+	file.stat = { ...file.stat, mtime: 2, size: file.content.length };
+	index.invalidate(file.path);
+	assert.equal(index.getRevision(), start + 2);
+	await index.getSnapshot();
+	assert.equal(index.getRevision(), start + 3);
+
+	index.remove(file.path);
+	assert.equal(index.getRevision(), start + 4);
+
+	index.rebuild();
+	assert.equal(index.getRevision(), start + 5);
+	await index.getSnapshot();
+	assert.equal(index.getRevision(), start + 5);
+});
+
+test('revision increments when extra roots load and not when pruned', async () => {
+	const { app } = makeExtraTree();
+	const index = new VaultIndex(app, () => makeConfig());
+	await index.getSnapshot();
+	const start = index.getRevision();
+
+	const scoped = await index.getSnapshot({ extraRoots: ['5-人物'] });
+	assert.equal(scoped.notes.length, 1);
+	assert.equal(index.getRevision(), start + 1);
+
+	await index.getSnapshot({ extraRoots: ['5-人物'] });
+	assert.equal(index.getRevision(), start + 1);
+
+	await index.getSnapshot({ extraRoots: [] });
+	assert.equal(index.getRevision(), start + 1);
+});

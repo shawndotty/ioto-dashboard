@@ -92,6 +92,7 @@ export class VaultIndex {
 	private listeners = new Set<() => void>();
 	private eventRefs: EventRef[] = [];
 	private warnedAt = new Map<string, number>();
+	private revision = 0;
 
 	constructor(
 		private app: App,
@@ -140,6 +141,10 @@ export class VaultIndex {
 		};
 	}
 
+	getRevision(): number {
+		return this.revision;
+	}
+
 	invalidate(path: string): void {
 		const config = this.getConfig();
 		const tracked =
@@ -148,6 +153,7 @@ export class VaultIndex {
 			this.records.has(path) ||
 			this.extraRecords.has(path);
 		if (!tracked) return;
+		this.revision += 1;
 		this.dirty.add(path);
 		this.notify();
 	}
@@ -156,7 +162,10 @@ export class VaultIndex {
 		const base = this.records.delete(path);
 		const extra = this.extraRecords.delete(path);
 		this.dirty.delete(path);
-		if (base || extra) this.notify();
+		if (base || extra) {
+			this.revision += 1;
+			this.notify();
+		}
 	}
 
 	rebuild(): void {
@@ -166,6 +175,7 @@ export class VaultIndex {
 		this.dirty.clear();
 		this.extraRecords.clear();
 		this.extraRootsLoaded.clear();
+		this.revision += 1;
 		this.notify();
 	}
 
@@ -309,6 +319,7 @@ export class VaultIndex {
 	private async loadExtraRoots(roots: string[]): Promise<void> {
 		if (roots.length === 0) return;
 		const config = this.getConfig();
+		let changed = false;
 		for (const root of roots) {
 			if (this.extraRootsLoaded.has(root)) continue;
 			const node = this.app.vault.getAbstractFileByPath(root);
@@ -328,16 +339,23 @@ export class VaultIndex {
 				if (cached && cached.signature === signature) return;
 				try {
 					const entry = await this.loadFile(file, config, signature);
-					if (entry) this.extraRecords.set(file.path, entry);
-					else this.extraRecords.delete(file.path);
+					if (entry) {
+						this.extraRecords.set(file.path, entry);
+						changed = true;
+					} else if (this.extraRecords.delete(file.path)) {
+						changed = true;
+					}
 				} catch (error) {
-					if (!cached) this.extraRecords.delete(file.path);
+					if (!cached && this.extraRecords.delete(file.path)) {
+						changed = true;
+					}
 					this.dirty.add(file.path);
 					this.warnOnce(`extra:${file.path}`, error);
 				}
 			});
 			this.extraRootsLoaded.add(root);
 		}
+		if (changed) this.revision += 1;
 	}
 
 	private pruneExtraRecords(roots: string[]): void {
@@ -405,13 +423,15 @@ export class VaultIndex {
 		const paths = [...this.dirty];
 		this.dirty.clear();
 		const config = this.getConfig();
+		let changed = false;
 		await mapWithLimit(paths, 16, async (path) => {
 			const node = this.app.vault.getAbstractFileByPath(path);
 			const inBase = this.isIndexedPath(path, config);
 			const inExtra = this.isInExtraRoot(path);
 			if (!(node instanceof TFile) || (!inBase && !inExtra)) {
-				this.records.delete(path);
-				this.extraRecords.delete(path);
+				const removedBase = this.records.delete(path);
+				const removedExtra = this.extraRecords.delete(path);
+				if (removedBase || removedExtra) changed = true;
 				return;
 			}
 			const file = node;
@@ -421,14 +441,19 @@ export class VaultIndex {
 				const cached = target.get(path);
 				if (cached && cached.signature === signature) return;
 				const entry = await this.loadFile(file, config, signature);
-				if (entry) target.set(path, entry);
-				else target.delete(path);
+				if (entry) {
+					target.set(path, entry);
+					changed = true;
+				} else if (target.delete(path)) {
+					changed = true;
+				}
 			} catch (error) {
 				// Keep the last good record and retry on the next snapshot.
 				this.dirty.add(path);
 				this.warnOnce(`flush:${path}`, error);
 			}
 		});
+		if (changed) this.revision += 1;
 	}
 
 	private warnOnce(key: string, error: unknown): void {

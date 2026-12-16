@@ -23,13 +23,33 @@ function emptySnapshot(marker = 'snapshot') {
 	return { notes: [], tasks: [], projects: [], marker };
 }
 
-function makeHub({ fail = null, folders = [], display, extraQueries = [] } = {}) {
+function makeHub({
+	fail = null,
+	folders = [],
+	display,
+	extraQueries = [],
+	cacheLimits,
+	now = 0,
+	config = {},
+} = {}) {
 	const state = {
 		fail,
 		snapshot: emptySnapshot(),
 		query: query('note', folders),
 		extraQueries,
 		calls: [],
+		revision: 0,
+		customFilters: [],
+		now,
+		display,
+		config: {
+			inputFolder: '1-输入',
+			outputFolder: '2-输出',
+			taskFolder: '3-任务',
+			outcomeFolder: '4-成果',
+			headings: {},
+			...config,
+		},
 	};
 	const allQueries = () => [state.query, ...state.extraQueries];
 	const hub = new DataHub({
@@ -39,24 +59,24 @@ function makeHub({ fail = null, folders = [], display, extraQueries = [] } = {})
 				if (state.fail) throw new Error(state.fail);
 				return state.snapshot;
 			},
+			getRevision: () => state.revision,
 		},
 		getQueries: () => ({
 			get: (id) => allQueries().find((item) => item.id === id),
 			list: () => allQueries(),
 		}),
-		getIndexConfig: () => ({
-			inputFolder: '1-输入',
-			outputFolder: '2-输出',
-			taskFolder: '3-任务',
-			outcomeFolder: '4-成果',
-			headings: {},
-		}),
-		getCustomFilters: () => [],
-		getDisplayOptions: display ? () => display : undefined,
-		now: () => 0,
+		getIndexConfig: () => state.config,
+		getCustomFilters: () => state.customFilters,
+		getDisplayOptions: () => state.display,
+		now: () => state.now,
 		retryDelaysMs: [],
+		cacheLimits,
 	});
 	return { hub, state };
+}
+
+function delay(ms = 10) {
+	return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 function waitIdle(hub) {
@@ -264,4 +284,187 @@ test('withTree follows only the visible dataset requests', async () => {
 	await third.hub.refresh();
 	assert.equal(third.state.calls[0].withTree, false);
 	third.hub.destroy();
+});
+
+test('switching back to a visited page hydrates from cache without a snapshot', async () => {
+	const { hub, state } = makeHub();
+	const a = { ...NOTE_COUNT };
+	const b = { ...NOTE_COUNT, limit: 5 };
+	const keyA = datasetKey(a);
+	const keyB = datasetKey(b);
+
+	hub.setDatasetRequests([a]);
+	await delay();
+	const first = hub.getDataset(keyA);
+	assert.ok(first);
+	assert.equal(state.calls.length, 1);
+
+	hub.setDatasetRequests([b]);
+	await delay();
+	assert.ok(hub.getDataset(keyB));
+	assert.equal(hub.getDataset(keyA), undefined);
+	const callsAfterB = state.calls.length;
+
+	hub.setDatasetRequests([a]);
+	assert.strictEqual(hub.getDataset(keyA), first);
+	assert.equal(hub.isLoading(), false);
+	await delay();
+	assert.strictEqual(hub.getDataset(keyA), first);
+	assert.equal(state.calls.length, callsAfterB);
+	assert.equal(hub.isLoading(), false);
+	hub.destroy();
+});
+
+test('epoch changes invalidate the cache and update results', async () => {
+	const { hub, state } = makeHub();
+	const request = { ...NOTE_COUNT };
+	const key = datasetKey(request);
+	hub.setDatasetRequests([request]);
+	await delay();
+	let first = hub.getDataset(key);
+	assert.ok(first);
+	let calls = state.calls.length;
+
+	const expectRefresh = async () => {
+		await hub.refresh();
+		assert.equal(state.calls.length, calls + 1);
+		calls = state.calls.length;
+		const next = hub.getDataset(key);
+		assert.ok(next);
+		assert.notStrictEqual(next, first);
+		first = next;
+	};
+
+	state.revision += 1;
+	await expectRefresh();
+
+	state.query = { ...state.query, scope: { ...state.query.scope, folders: ['2-输出'] } };
+	await expectRefresh();
+
+	state.customFilters = [
+		{ id: 'f1', name: 'F', type: 'text', target: 'all', property: 'x' },
+	];
+	await expectRefresh();
+
+	state.display = { useFirstAliasAsNoteName: true };
+	await expectRefresh();
+
+	state.config = { ...state.config, inputFolder: '5-输入' };
+	await expectRefresh();
+
+	state.now = 24 * 60 * 60 * 1000;
+	await expectRefresh();
+	hub.destroy();
+});
+
+test('visible page changes keep extra roots scoped and cache the return', async () => {
+	const { hub, state } = makeHub({
+		folders: ['5-人物'],
+		extraQueries: [{ ...query('note', []), id: 'q2', name: 'Base' }],
+	});
+	const a = { ...NOTE_COUNT, queryId: 'q1' };
+	const b = { ...NOTE_COUNT, queryId: 'q2' };
+	const keyA = datasetKey(a);
+	const keyB = datasetKey(b);
+
+	hub.setDatasetRequests([a]);
+	await delay();
+	assert.deepEqual(state.calls[0], {
+		withTree: false,
+		extraRoots: ['5-人物'],
+	});
+	assert.deepEqual(state.calls[1], { withTree: false });
+	const datasetA = hub.getDataset(keyA);
+	assert.ok(datasetA);
+
+	const callsAfterA = state.calls.length;
+	hub.setDatasetRequests([b]);
+	await delay();
+	const callsForB = state.calls.slice(callsAfterA);
+	assert.equal(callsForB.length, 1);
+	assert.deepEqual(callsForB[0], { withTree: false, extraRoots: [] });
+	assert.ok(hub.getDataset(keyB));
+
+	const callsBeforeReturn = state.calls.length;
+	hub.setDatasetRequests([a]);
+	await delay();
+	assert.equal(state.calls.length, callsBeforeReturn);
+	assert.strictEqual(hub.getDataset(keyA), datasetA);
+	assert.equal(hub.isLoading(), false);
+	hub.destroy();
+});
+
+test('cache limits evict old entries and force re-evaluation', async () => {
+	const metrics = makeHub({ cacheLimits: { metrics: 1 } });
+	const m1 = { kind: 'note-count', queryId: 'q1' };
+	const m2 = { kind: 'task-count', queryId: 'q1' };
+
+	metrics.hub.setRequests([m1]);
+	await delay();
+	const firstMetric = metrics.hub.getResults().get([...metrics.hub.getResults().keys()][0]);
+	assert.ok(firstMetric);
+	assert.equal(metrics.hub.getResults().size, 1);
+
+	metrics.hub.setRequests([m2]);
+	await delay();
+	assert.equal(metrics.hub.getResults().size, 1);
+	assert.notStrictEqual(
+		metrics.hub.getResults().get([...metrics.hub.getResults().keys()][0]),
+		firstMetric,
+	);
+
+	metrics.hub.setRequests([m1]);
+	await delay();
+	const againMetric = metrics.hub.getResults().get([...metrics.hub.getResults().keys()][0]);
+	assert.ok(againMetric);
+	assert.notStrictEqual(againMetric, firstMetric);
+	metrics.hub.destroy();
+
+	const datasets = makeHub({ cacheLimits: { datasets: 1 } });
+	const a = { ...NOTE_COUNT };
+	const b = { ...NOTE_COUNT, limit: 5 };
+	const keyA = datasetKey(a);
+	const keyB = datasetKey(b);
+
+	datasets.hub.setDatasetRequests([a]);
+	await delay();
+	const firstDataset = datasets.hub.getDataset(keyA);
+	assert.ok(firstDataset);
+
+	datasets.hub.setDatasetRequests([b]);
+	await delay();
+	assert.ok(datasets.hub.getDataset(keyB));
+
+	datasets.hub.setDatasetRequests([a]);
+	await delay();
+	const againDataset = datasets.hub.getDataset(keyA);
+	assert.ok(againDataset);
+	assert.notStrictEqual(againDataset, firstDataset);
+	datasets.hub.destroy();
+});
+
+test('refreshNow retries only failed keys and reuses cached successes', async () => {
+	const { hub, state } = makeHub();
+	const good = { ...NOTE_COUNT };
+	const bad = { object: 'bogus', measure: 'count', queryId: 'q1' };
+	const goodKey = datasetKey(good);
+	const badKey = datasetKey(bad);
+
+	hub.setDatasetRequests([good, bad]);
+	await delay();
+	const goodDataset = hub.getDataset(goodKey);
+	assert.ok(goodDataset);
+	assert.ok(hub.getDatasetError(badKey));
+	assert.equal(hub.getLastError(), null);
+	const callsBefore = state.calls.length;
+
+	const idle = waitIdle(hub);
+	hub.refreshNow();
+	await idle;
+
+	assert.equal(hub.getLastError(), null);
+	assert.strictEqual(hub.getDataset(goodKey), goodDataset);
+	assert.ok(hub.getDatasetError(badKey));
+	assert.equal(state.calls.length, callsBefore);
+	hub.destroy();
 });
