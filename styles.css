@@ -6913,18 +6913,19 @@ body.is-mobile .ioto-pages-handle {
 }
 
 .ioto-dashboard-modal.is-split .ioto-split-body {
-    padding: 12px 16px 16px;
+    padding: 12px 16px 12px;
     gap: 16px;
 }
 
+/* Lock the list width and zero the pane's basis so preview content width cannot squeeze the list. */
 .ioto-dashboard-modal.is-split .ioto-split-list {
-    flex: 0 1 clamp(260px, 32%, 360px);
+    flex: 0 0 clamp(260px, 32%, 360px);
     overflow: auto;
 }
 
 .ioto-dashboard-modal.is-split .ioto-split-pane {
     display: flex;
-    flex: 1 1 auto;
+    flex: 1 1 0;
     flex-direction: column;
     min-width: 0;
     min-height: 0;
@@ -7059,6 +7060,20 @@ body.is-mobile .ioto-pages-handle {
     flex: 0 0 auto;
     color: var(--text-muted);
     font-size: var(--font-ui-smaller);
+}
+
+.ioto-dashboard-modal .ioto-split-hint {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 6px;
+    padding-top: 10px;
+    border-top: 1px solid var(--background-modifier-border);
+}
+
+/* 预览态分栏自身左右各有 16px 内边距，提示栏横向对齐到两栏的外边缘 */
+.ioto-dashboard-modal.is-split .ioto-split-hint {
+    margin: 0 16px;
 }
 
 .ioto-note-preview-body.is-embed-preview {

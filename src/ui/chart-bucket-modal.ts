@@ -277,7 +277,7 @@ export class ChartBucketModal extends Modal {
 				]),
 			});
 		}
-		listCol.createDiv({
+		content.createDiv({ cls: "ioto-split-hint" }).createSpan({
 			cls: "ioto-list-action-hint",
 			text: t("NOTE_PREVIEW_HINT_PREVIEW_OPEN"),
 		});

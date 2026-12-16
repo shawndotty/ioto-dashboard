@@ -130,6 +130,11 @@ export class FolderContentsModal extends Modal {
 				this.options.openExternalLink(href),
 			onChange: () => this.syncActiveRows(),
 		});
+		const hint = this.contentEl.createDiv({ cls: "ioto-split-hint" });
+		hint.createSpan({
+			cls: "ioto-list-action-hint",
+			text: t("NOTE_PREVIEW_HINT_PREVIEW_OPEN"),
+		});
 	}
 
 	private syncActiveRows(): void {
@@ -236,10 +241,6 @@ export class FolderContentsModal extends Modal {
 				]),
 			});
 		}
-		content.createDiv({
-			cls: "ioto-list-action-hint",
-			text: t("NOTE_PREVIEW_HINT_PREVIEW_OPEN"),
-		});
 	}
 
 	private crumbs(
