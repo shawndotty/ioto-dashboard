@@ -19,7 +19,7 @@ import {
 	type MetricResult,
 } from "../metrics/types";
 import type { QueryRepository } from "../query/repository";
-import { collectExtraRoots } from "../query/extra-roots";
+import { collectRequestExtraRoots } from "../query/extra-roots";
 import { adapterFor } from "./dataset/adapter-registry";
 import {
 	datasetKey,
@@ -234,7 +234,11 @@ export class DataHub {
 		try {
 			const config = this.options.getIndexConfig();
 			const queries = this.options.getQueries();
-			const extraRoots = collectExtraRoots(queries.list(), config);
+			const extraRoots = collectRequestExtraRoots(
+				this.visibleQueryIds(),
+				queries.list(),
+				config,
+			);
 			const snapshot = await this.options.index.getSnapshot({
 				withTree: this.needsTree(),
 				extraRoots,
@@ -313,6 +317,20 @@ export class DataHub {
 			this.retryTimer = null;
 			void this.refresh();
 		}, delay);
+	}
+
+	private visibleQueryIds(): Set<string> {
+		const ids = new Set<string>();
+		for (const request of this.requests) {
+			if (request.queryId) ids.add(request.queryId);
+		}
+		for (const request of this.datasetRequests) {
+			if (request.queryId) ids.add(request.queryId);
+		}
+		for (const request of this.derivedMetricRequests()) {
+			if (request.queryId) ids.add(request.queryId);
+		}
+		return ids;
 	}
 
 	private derivedMetricRequests(): MetricRequest[] {

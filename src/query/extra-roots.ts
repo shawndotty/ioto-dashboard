@@ -64,3 +64,17 @@ export function collectExtraRoots(
 	}
 	return normalizeExtraRoots(roots, config);
 }
+
+/** Extra roots for the queries referenced by the currently visible requests. */
+export function collectRequestExtraRoots(
+	queryIds: Iterable<string>,
+	queries: QueryDefinition[],
+	config: IndexConfig,
+): string[] {
+	const ids = queryIds instanceof Set ? queryIds : new Set(queryIds);
+	if (ids.size === 0) return [];
+	return collectExtraRoots(
+		queries.filter((query) => ids.has(query.id)),
+		config,
+	);
+}

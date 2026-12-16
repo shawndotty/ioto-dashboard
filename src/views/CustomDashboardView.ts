@@ -45,15 +45,14 @@ import {
 	MAX_CONTAINER_DEPTH,
 	containsComponent,
 	findComponentLocation,
-	walkComponents,
 } from "../dashboard/hierarchy";
 import {
 	datasetKey,
 	type DataObject,
 	type Dataset,
 	type DatasetColumn,
-	type DatasetRequest,
 } from "../dashboard/dataset/types";
+import { collectPageRequests } from "../dashboard/request-plan";
 import { columnsForArrange } from "../dashboard/dataset/columns";
 import { objectForArrange } from "../dashboard/dataset/object";
 import {
@@ -130,7 +129,7 @@ import {
 	type DashboardStoreData,
 	type DashboardWorkspace,
 } from "../dashboard/types";
-import { metricKey, type MetricRequest, type MetricResult, type ProjectProgressGroup } from "../metrics/types";
+import { metricKey, type MetricResult, type ProjectProgressGroup } from "../metrics/types";
 import { QueryRepository } from "../query/repository";
 import { queryEditMode } from "../query/manager";
 import type { QueryDefinition, QueryTarget } from "../query/types";
@@ -4986,52 +4985,9 @@ export class CustomDashboardView extends ItemView {
 	private publishRequests(): void {
 		if (!this.store || !this.hub) return;
 		const queries = this.queryRepository();
-		const requests: MetricRequest[] = [];
-		const seen = new Set<string>();
-		for (const dashboard of this.store.dashboards) {
-			for (const page of dashboard.pages) {
-				for (const location of walkComponents(page.components)) {
-					const config = location.config;
-					const definition = this.registry.get(config.type);
-					if (!definition?.toMetricRequest) continue;
-					const request = definition.toMetricRequest(
-						config,
-						queries.get(config.queryId),
-					);
-					const key = metricKey(request);
-					// metricKey has no pageId, so duplicates can be shared safely.
-					if (seen.has(key)) continue;
-					seen.add(key);
-					requests.push(request);
-				}
-			}
-		}
-		this.hub.setRequests(requests);
-		this.publishDatasetRequests(queries);
-	}
-
-	private publishDatasetRequests(queries: QueryRepository): void {
-		if (!this.store || !this.hub) return;
-		const requests: DatasetRequest[] = [];
-		const seen = new Set<string>();
-		for (const dashboard of this.store.dashboards) {
-			for (const page of dashboard.pages) {
-				for (const location of walkComponents(page.components)) {
-					const config = location.config;
-					const definition = this.registry.get(config.type);
-					if (!definition?.toDatasetRequest) continue;
-					const request = definition.toDatasetRequest(
-						config,
-						queries.get(config.queryId),
-					);
-					const key = datasetKey(request);
-					if (seen.has(key)) continue;
-					seen.add(key);
-					requests.push(request);
-				}
-			}
-		}
-		this.hub.setDatasetRequests(requests);
+		const plan = collectPageRequests(this.activePage, this.registry, queries);
+		this.hub.setRequests(plan.metricRequests);
+		this.hub.setDatasetRequests(plan.datasetRequests);
 	}
 
 	private metricKeyOf(config: DashboardComponentConfig): string {

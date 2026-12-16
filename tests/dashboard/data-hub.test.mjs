@@ -23,13 +23,15 @@ function emptySnapshot(marker = 'snapshot') {
 	return { notes: [], tasks: [], projects: [], marker };
 }
 
-function makeHub({ fail = null, folders = [], display } = {}) {
+function makeHub({ fail = null, folders = [], display, extraQueries = [] } = {}) {
 	const state = {
 		fail,
 		snapshot: emptySnapshot(),
 		query: query('note', folders),
+		extraQueries,
 		calls: [],
 	};
+	const allQueries = () => [state.query, ...state.extraQueries];
 	const hub = new DataHub({
 		index: {
 			getSnapshot: async (options = {}) => {
@@ -39,8 +41,8 @@ function makeHub({ fail = null, folders = [], display } = {}) {
 			},
 		},
 		getQueries: () => ({
-			get: (id) => (id === state.query.id ? state.query : undefined),
-			list: () => [state.query],
+			get: (id) => allQueries().find((item) => item.id === id),
+			list: () => allQueries(),
 		}),
 		getIndexConfig: () => ({
 			inputFolder: '1-输入',
@@ -201,7 +203,9 @@ test('one failing adapter only fails its own key', async () => {
 
 test('refresh passes the queries extra roots to the snapshot', async () => {
 	const { hub, state } = makeHub({ folders: ['5-人物'] });
+	hub.setDatasetRequests([NOTE_COUNT]);
 	await hub.refresh();
+	hub.destroy();
 
 	assert.deepEqual(state.calls[0], {
 		withTree: false,
@@ -212,9 +216,52 @@ test('refresh passes the queries extra roots to the snapshot', async () => {
 	assert.equal(state.calls.length, 2);
 });
 
-test('refresh without extra roots takes a single base snapshot', async () => {
-	const { hub, state } = makeHub();
+test('refresh ignores extra roots from queries no visible request references', async () => {
+	const { hub, state } = makeHub({
+		folders: [],
+		extraQueries: [
+			{
+				...query('note', ['5-人物']),
+				id: 'q2',
+				name: 'Unused',
+			},
+		],
+	});
+	hub.setRequests([{ kind: 'note-count', queryId: 'q1' }]);
 	await hub.refresh();
+	hub.destroy();
 
 	assert.deepEqual(state.calls, [{ withTree: false, extraRoots: [] }]);
+});
+
+test('refresh without extra roots takes a single base snapshot', async () => {
+	const { hub, state } = makeHub();
+	hub.setRequests([{ kind: 'note-count', queryId: 'q1' }]);
+	await hub.refresh();
+	hub.destroy();
+
+	assert.deepEqual(state.calls, [{ withTree: false, extraRoots: [] }]);
+});
+
+test('withTree follows only the visible dataset requests', async () => {
+	const { hub, state } = makeHub();
+	const fileCount = { object: 'file', measure: 'count', queryId: 'q1' };
+	hub.setDatasetRequests([NOTE_COUNT]);
+	await hub.refresh();
+	assert.equal(state.calls[0].withTree, false);
+	hub.destroy();
+
+	const second = makeHub();
+	second.hub.setDatasetRequests([fileCount]);
+	await second.hub.refresh();
+	assert.equal(second.state.calls[0].withTree, true);
+	second.hub.destroy();
+
+	const third = makeHub({
+		extraQueries: [{ ...query('file', []), id: 'q2', name: 'Other page' }],
+	});
+	third.hub.setDatasetRequests([NOTE_COUNT]);
+	await third.hub.refresh();
+	assert.equal(third.state.calls[0].withTree, false);
+	third.hub.destroy();
 });
