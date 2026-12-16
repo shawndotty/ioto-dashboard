@@ -29,6 +29,9 @@ import {
 	type PreviewSubpath,
 	type PreviewTarget,
 } from "./preview-target";
+import { syncHeadingColorVars } from "./preview-theme-vars";
+import { computePreviewScrollTop } from "./preview-scroll";
+import { EXCALIDRAW_PLUGIN_ID, isExcalidrawFile } from "./excalidraw-target";
 
 export interface NotePreviewPaneOptions {
 	app: App;
@@ -70,7 +73,11 @@ interface EmbedRegistryHost {
 	};
 }
 
-const BODY_STATE_CLASSES = ["is-embed-preview", "is-pdf-embed"];
+const BODY_STATE_CLASSES = [
+	"is-embed-preview",
+	"is-pdf-embed",
+	"is-excalidraw-preview",
+];
 
 const HIGHLIGHT_DURATION_MS = 1600;
 const PREVIEW_PREFETCH_CONCURRENCY = 8;
@@ -105,6 +112,7 @@ export class NotePreviewPane {
 	private highlightClass: string | null = null;
 	private highlightTimer: number | null = null;
 	private readonly clickDelegate: (event: MouseEvent) => void;
+	private readonly embedClickDelegate: (event: MouseEvent) => void;
 	private searchQuery: PreviewSearchQuery = "";
 	private readonly matchOptions: PreviewMatchOptions = {};
 	private hitEls: HTMLElement[] = [];
@@ -180,6 +188,10 @@ export class NotePreviewPane {
 			this.handleLinkClick(event);
 		};
 		options.containerEl.addEventListener("click", this.clickDelegate);
+		this.embedClickDelegate = (event: MouseEvent) => {
+			this.handleEmbedClick(event);
+		};
+		options.containerEl.addEventListener("click", this.embedClickDelegate, true);
 	}
 
 	open(target: PreviewTarget): void {
@@ -350,6 +362,7 @@ export class NotePreviewPane {
 			"click",
 			this.clickDelegate,
 		);
+		this.options.containerEl.removeEventListener("click", this.embedClickDelegate, true);
 		this.stack = [];
 		this.previewToken += 1;
 		this.disposeComponent();
@@ -425,8 +438,11 @@ export class NotePreviewPane {
 		this.resetSearchHits();
 
 		const file = this.options.app.vault.getAbstractFileByPath(target.path);
+		const drawing =
+			markdown &&
+			this.isExcalidrawPreviewTarget(this.options.app, target.path);
 		this.openEl.setText(
-			t(markdown ? "NOTE_PREVIEW_OPEN_NOTE" : "NOTE_PREVIEW_OPEN_FILE"),
+			t(markdown && !drawing ? "NOTE_PREVIEW_OPEN_NOTE" : "NOTE_PREVIEW_OPEN_FILE"),
 		);
 		if (!(file instanceof TFile)) {
 			this.openEl.disabled = true;
@@ -438,11 +454,12 @@ export class NotePreviewPane {
 		}
 
 		this.openEl.disabled = false;
-		if (markdown) {
+		if (markdown && !drawing) {
 			this.renderMarkdown(file, component, token);
 			return;
 		}
 		this.bodyEl.addClass("is-embed-preview");
+		if (drawing) this.bodyEl.addClass("is-excalidraw-preview");
 		this.renderEmbed(file, component);
 	}
 
@@ -493,30 +510,26 @@ export class NotePreviewPane {
 			cls: "ioto-note-preview-surface ioto-note-preview-markdown markdown-rendered",
 		});
 		this.surfaceEl = surface;
+		syncHeadingColorVars(this.bodyEl);
 		void MarkdownRenderer.render(
 			this.options.app,
 			stripFrontmatter(raw),
 			surface,
 			sourcePath,
 			component,
-		)
-			.then(() => {
-				if (token !== this.previewToken || !this.bodyEl.isConnected) {
-					return;
-				}
-				this.renderedPath = sourcePath;
-				const target = this.currentTarget();
-				if (!target || target.path !== sourcePath) return;
-				this.applyTargetPosition(target);
-			})
-			.catch((error: unknown) => {
-				console.error(
-					"[IOTO Dashboard] preview markdown render failed",
-					sourcePath,
-					error,
-				);
-			});
+		).catch((error: unknown) => {
+			console.error(
+				"[IOTO Dashboard] preview markdown render failed",
+				sourcePath,
+				error,
+			);
+		});
+		this.renderedPath = sourcePath;
 		this.refreshSearchHits({ resetIndex: true, locate: false });
+		const target = this.currentTarget();
+		if (target && target.path === sourcePath) {
+			this.applyTargetPosition(target);
+		}
 	}
 
 	private renderEmbed(file: TFile, component: Component): void {
@@ -665,6 +678,19 @@ export class NotePreviewPane {
 		if (hit) this.flashHit(hit, "ioto-note-preview-line-hit", "center");
 	}
 
+	private isExcalidrawPreviewTarget(app: App, path: string): boolean {
+		const file = app.vault.getAbstractFileByPath(path);
+		if (!(file instanceof TFile)) return false;
+		const enabled = (
+			app as unknown as { plugins?: { enabledPlugins?: Set<string> } }
+		).plugins?.enabledPlugins?.has(EXCALIDRAW_PLUGIN_ID);
+		if (!enabled) return false;
+		return isExcalidrawFile({
+			extension: file.extension,
+			frontmatter: app.metadataCache.getFileCache(file)?.frontmatter,
+		});
+	}
+
 	private flashHit(
 		el: HTMLElement,
 		cls: string,
@@ -674,10 +700,24 @@ export class NotePreviewPane {
 		const reduce =
 			typeof window.matchMedia === "function" &&
 			window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-		el.scrollIntoView({
-			block,
-			behavior: reduce ? "auto" : "smooth",
-		});
+		const bodyRect = this.bodyEl.getBoundingClientRect();
+		const hitRect = el.getBoundingClientRect();
+		const next = computePreviewScrollTop(
+			{
+				containerTop: bodyRect.top,
+				containerHeight: this.bodyEl.clientHeight,
+				containerScrollTop: this.bodyEl.scrollTop,
+				containerScrollHeight: this.bodyEl.scrollHeight,
+				itemTop: hitRect.top,
+				itemHeight: hitRect.height,
+			},
+			block === "center" ? "center" : "start",
+		);
+		if (reduce || typeof this.bodyEl.scrollTo !== "function") {
+			this.bodyEl.scrollTop = next;
+		} else {
+			this.bodyEl.scrollTo({ top: next, behavior: "smooth" });
+		}
 		el.addClass(cls);
 		this.highlightEl = el;
 		this.highlightClass = cls;
@@ -805,18 +845,18 @@ export class NotePreviewPane {
 	private scrollHitIntoView(hit: HTMLElement): void {
 		const bodyRect = this.bodyEl.getBoundingClientRect();
 		const hitRect = hit.getBoundingClientRect();
-		const delta =
-			hitRect.top -
-			bodyRect.top -
-			(this.bodyEl.clientHeight - hitRect.height) / 2;
-		const max = Math.max(
-			0,
-			this.bodyEl.scrollHeight - this.bodyEl.clientHeight,
+		const next = computePreviewScrollTop(
+			{
+				containerTop: bodyRect.top,
+				containerHeight: this.bodyEl.clientHeight,
+				containerScrollTop: this.bodyEl.scrollTop,
+				containerScrollHeight: this.bodyEl.scrollHeight,
+				itemTop: hitRect.top,
+				itemHeight: hitRect.height,
+			},
+			"center",
 		);
-		this.bodyEl.scrollTop = Math.max(
-			0,
-			Math.min(max, this.bodyEl.scrollTop + delta),
-		);
+		this.bodyEl.scrollTop = next;
 	}
 
 	private handleLinkClick(event: MouseEvent): void {
@@ -855,5 +895,17 @@ export class NotePreviewPane {
 			event.stopPropagation();
 			this.options.openExternalLink(href);
 		}
+	}
+
+	private handleEmbedClick(event: MouseEvent): void {
+		if (!this.bodyEl.hasClass("is-embed-preview")) return;
+		const target = event.target instanceof HTMLElement ? event.target : null;
+		const embed = target?.closest<HTMLElement>(".file-embed");
+		if (!embed || !this.bodyEl.contains(embed)) return;
+		const current = this.currentTarget();
+		if (!current) return;
+		event.preventDefault();
+		event.stopPropagation();
+		this.options.openEntry(current);
 	}
 }

@@ -7253,6 +7253,14 @@ body.is-phone .ioto-note-preview-hits button.clickable-icon {
     height: 100% !important;
 }
 
+.ioto-note-preview-body.is-excalidraw-preview .internal-embed:not(.is-loaded) {
+    visibility: hidden;
+}
+
+.ioto-note-preview-body .file-embed {
+    cursor: pointer;
+}
+
 .ioto-note-preview-body .embed-actions {
     display: none;
 }
