@@ -1,5 +1,5 @@
 import type { ComponentRegistry } from "./registry";
-import { walkComponents } from "./hierarchy";
+import { forEachVisibleComponent } from "./visibility";
 import { metricKey, type MetricRequest } from "../metrics/types";
 import { datasetKey, type DatasetRequest } from "./dataset/types";
 import type { QueryRepository } from "../query/repository";
@@ -39,17 +39,18 @@ export function collectPageRequests(
 	page: DashboardPage | undefined,
 	registry: ComponentRegistry,
 	queries: QueryRepository,
+	options?: { editMode?: boolean },
 ): PageRequestPlan {
 	if (!page || !Array.isArray(page.components) || page.components.length === 0) {
 		return emptyPlan();
 	}
+	const editMode = options?.editMode ?? false;
 	const metrics = new Map<string, MetricRequest>();
 	const datasets = new Map<string, DatasetRequest>();
 	const queryIds = new Set<string>();
-	for (const location of walkComponents(page.components)) {
-		const config = location.config;
+	forEachVisibleComponent(page.components, editMode, (config) => {
 		const definition = registry.get(config.type);
-		if (!definition) continue;
+		if (!definition) return;
 		if (definition.toMetricRequest) {
 			const request = definition.toMetricRequest(
 				config,
@@ -68,7 +69,7 @@ export function collectPageRequests(
 			addQueryId(queryIds, request.queryId, config.queryId);
 			if (!datasets.has(key)) datasets.set(key, request);
 		}
-	}
+	});
 	return {
 		metricRequests: [...metrics.keys()]
 			.sort((left, right) => left.localeCompare(right))

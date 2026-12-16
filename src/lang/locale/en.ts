@@ -341,7 +341,6 @@ export default {
 		"Delete “{0}” and its {1} component(s)? Notes are not affected.",
 	PAGE_LAYOUT_TITLE: "Page layout",
 	PAGE_LAYOUT_COLUMNS: "Columns",
-	PAGE_LAYOUT_COLUMNS_DESC: "Grid columns for this page.",
 	PAGE_LAYOUT_COLUMNS_12: "12 columns",
 	PAGE_LAYOUT_COLUMNS_24: "24 columns",
 	PAGE_LAYOUT_ROW_HEIGHT: "Row height",
@@ -1278,4 +1277,37 @@ export default {
 		"No active note to run the command on",
 	CONTAINER_COLLAPSE: "Collapse container",
 	CONTAINER_EXPAND: "Expand container",
+	INSPECTOR_SECTION_DASHBOARD_THEME: "Dashboard theme",
+	INSPECTOR_SECTION_PAGE_THEME: "Page theme override",
+	SETTING_THEME_ACCENT_COLOR: "Accent color",
+	SETTING_THEME_BACKGROUND_COLOR: "Dashboard background",
+	SETTING_THEME_CARD_BACKGROUND: "Card background",
+	SETTING_THEME_CARD_BORDER_COLOR: "Card border color",
+	SETTING_THEME_CARD_BORDER_WIDTH: "Card border width",
+	SETTING_THEME_CARD_RADIUS: "Card corner radius",
+	SETTING_THEME_CARD_PADDING: "Card padding",
+	SETTING_THEME_COLOR_HINT:
+		"Accepts a hex color or var(--name); leave unset to inherit.",
+	SETTING_THEME_CARD_BORDER_WIDTH_HINT: "0 removes the card border.",
+	SETTING_THEME_CARD_RADIUS_HINT:
+		"Corner rounding applied to every card in this scope.",
+	SETTING_THEME_CARD_PADDING_HINT:
+		"Inner spacing between a card edge and its content.",
+	THEME_FOLLOW_DASHBOARD: "Following the dashboard theme",
+	THEME_OVERRIDE_DASHBOARD: "Overriding the dashboard theme",
+	THEME_CLEAR: "Clear override",
+	HIDDEN_IN_EDIT_PLACEHOLDER: "Hidden in edit mode",
+	SETTING_HIDE_IN_VIEW: "Hide in view mode",
+	SETTING_HIDE_IN_VIEW_HINT:
+		"Removed from the page and its data requests while viewing.",
+	SETTING_HIDE_IN_EDIT: "Hide in edit mode",
+	SETTING_HIDE_IN_EDIT_HINT:
+		"Shows a placeholder card while editing so you can select it and turn this off.",
+	SETTING_HIDE_ON_NARROW: "Hide on narrow screens",
+	SETTING_HIDE_ON_NARROW_HINT:
+		"Responsive only: hides the card via CSS without changing data requests.",
+	COMMAND_UNDO_CANVAS_EDIT: "Undo dashboard edit",
+	COMMAND_REDO_CANVAS_EDIT: "Redo dashboard edit",
+	DASHBOARD_UNDO_EDIT: "Undo",
+	DASHBOARD_REDO_EDIT: "Redo",
 };

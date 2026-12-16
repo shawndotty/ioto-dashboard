@@ -19,10 +19,12 @@ import {
 import { toQuery } from "./query-normalize";
 import { MAX_COMPONENT_H, MIN_COMPONENT_W } from "./registry";
 import { containerColumnsOf } from "./style-settings";
+import { normalizeTheme } from "./theme";
 import type {
 	DashboardComponentConfig,
 	DashboardPage,
 	DashboardStoreData,
+	DashboardTheme,
 	DashboardWorkspace,
 } from "./types";
 import {
@@ -70,10 +72,48 @@ export interface DashboardRepositoryOptions {
 	defaultDashboardName?: () => string;
 	/** Localised default name for a fallback page. */
 	defaultPageName?: () => string;
+	/** Injectable clock for undo/redo merge windows (tests). */
+	now?: () => number;
 }
+
+interface HistoryEntry {
+	before: DashboardStoreData;
+	after: DashboardStoreData;
+	mergeKey?: string;
+}
+
+interface MutateOptions {
+	undoable?: boolean;
+	mergeKey?: string;
+	clearHistory?: boolean;
+}
+
+type MutateOptionsInput = MutateOptions | ((store: DashboardStoreData) => MutateOptions);
+
+export const HISTORY_LIMIT = 25;
+export const MERGE_WINDOW_MS = 500;
 
 const DEFAULT_DASHBOARD_NAME = "Dashboard 1";
 const DEFAULT_PAGE_NAME = "Page 1";
+
+function themeDiffKey(
+	before: DashboardTheme | undefined,
+	after: DashboardTheme | undefined,
+): string {
+	const keys = new Set<string>([
+		...Object.keys(before ?? {}),
+		...Object.keys(after ?? {}),
+	]);
+	const changed = [...keys]
+		.filter(
+			(key) =>
+				(before as Record<string, unknown> | undefined)?.[key] !==
+				(after as Record<string, unknown> | undefined)?.[key],
+		)
+		.sort();
+	if (changed.length === 0) return "theme";
+	return changed.length === 1 ? changed[0]! : changed.join("+");
+}
 
 /** Array insert with the same clamping as `moveItem`; omitted index appends. */
 function insertAt<T>(list: T[], item: T, index?: number): void {
@@ -90,11 +130,18 @@ export class DashboardRepository {
 	>();
 	/** Serialises every load-mutate-persist chain inside this repository. */
 	private writeQueue: Promise<void> = Promise.resolve();
+	private undoStack: HistoryEntry[] = [];
+	private redoStack: HistoryEntry[] = [];
+	private lastCommit: { mergeKey: string; at: number } | null = null;
 
 	constructor(
 		private host: DashboardDataHost,
 		private options: DashboardRepositoryOptions = {},
 	) {}
+
+	private nowMs(): number {
+		return (this.options.now ?? Date.now)();
+	}
 
 	private defaultName(): string {
 		return this.options.defaultDashboardName?.() ?? DEFAULT_DASHBOARD_NAME;
@@ -144,6 +191,8 @@ export class DashboardRepository {
 				? value.name.trim()
 				: this.defaultName();
 		const dashboard: DashboardWorkspace = { id: value.id, name, pages };
+		const theme = normalizeTheme(value.theme);
+		if (theme) dashboard.theme = theme;
 		const lastPageId =
 			typeof value.lastPageId === "string" ? value.lastPageId : undefined;
 		if (lastPageId && pages.some((page) => page.id === lastPageId)) {
@@ -220,6 +269,8 @@ export class DashboardRepository {
 				name: dashboard.name,
 				pages,
 			};
+			const theme = normalizeTheme(dashboard.theme);
+			if (theme) next.theme = theme;
 			const lastPageId = dashboard.lastPageId;
 			if (lastPageId && pages.some((page) => page.id === lastPageId)) {
 				next.lastPageId = lastPageId;
@@ -313,15 +364,97 @@ export class DashboardRepository {
 
 	private async mutate(
 		mutate: (store: DashboardStoreData) => void,
+		optionsInput?: MutateOptionsInput,
 	): Promise<DashboardStoreData> {
 		return this.enqueue(async () => {
 			const { store, damaged } = await this.load();
 			if (damaged) return store;
+			const options =
+				typeof optionsInput === "function"
+					? optionsInput(store)
+					: (optionsInput ?? {});
 			const before = JSON.stringify(store);
+			const undoable = options.undoable !== false;
+			const beforeSnapshot = undoable ? structuredClone(store) : null;
 			mutate(store);
 			if (JSON.stringify(store) === before) return store;
 			await this.persist(store);
+			if (options.clearHistory) {
+				this.clearHistory();
+			} else if (undoable && beforeSnapshot) {
+				const now = this.nowMs();
+				const afterSnapshot = structuredClone(store);
+				const top = this.undoStack[this.undoStack.length - 1];
+				const mergeable =
+					options.mergeKey !== undefined &&
+					top !== undefined &&
+					top.mergeKey === options.mergeKey &&
+					this.lastCommit?.mergeKey === options.mergeKey &&
+					now - this.lastCommit.at <= MERGE_WINDOW_MS;
+				if (mergeable && top) {
+					top.after = afterSnapshot;
+					this.lastCommit = { mergeKey: options.mergeKey!, at: now };
+				} else {
+					this.undoStack.push({
+						before: beforeSnapshot,
+						after: afterSnapshot,
+						mergeKey: options.mergeKey,
+					});
+					if (this.undoStack.length > HISTORY_LIMIT) {
+						this.undoStack.splice(0, this.undoStack.length - HISTORY_LIMIT);
+					}
+					this.lastCommit =
+						options.mergeKey !== undefined
+							? { mergeKey: options.mergeKey, at: now }
+							: null;
+				}
+				this.redoStack = [];
+			}
 			return store;
+		});
+	}
+
+	canUndo(): boolean {
+		return this.undoStack.length > 0;
+	}
+
+	canRedo(): boolean {
+		return this.redoStack.length > 0;
+	}
+
+	clearHistory(): void {
+		this.undoStack = [];
+		this.redoStack = [];
+		this.lastCommit = null;
+	}
+
+	async undo(): Promise<DashboardStoreData | null> {
+		return this.enqueue(async () => {
+			const { store, damaged } = await this.load();
+			if (damaged) return null;
+			const entry = this.undoStack[this.undoStack.length - 1];
+			if (!entry) return store;
+			const target = structuredClone(entry.before);
+			await this.persist(target);
+			this.undoStack.pop();
+			this.redoStack.push(entry);
+			this.lastCommit = null;
+			return target;
+		});
+	}
+
+	async redo(): Promise<DashboardStoreData | null> {
+		return this.enqueue(async () => {
+			const { store, damaged } = await this.load();
+			if (damaged) return null;
+			const entry = this.redoStack[this.redoStack.length - 1];
+			if (!entry) return store;
+			const target = structuredClone(entry.after);
+			await this.persist(target);
+			this.redoStack.pop();
+			this.undoStack.push(entry);
+			this.lastCommit = null;
+			return target;
 		});
 	}
 
@@ -350,38 +483,50 @@ export class DashboardRepository {
 		componentId: string,
 		patch: Partial<DashboardComponentConfig>,
 	): Promise<DashboardStoreData> {
-		return this.mutate((store) => {
-			const page = this.findPage(store, pageId)?.page;
-			const component = page
-				? findComponentLocation(page.components, componentId)?.config
-				: undefined;
-			if (component) {
-				const { options, ...rest } = patch;
-				Object.assign(component, rest);
-				if (options !== undefined) {
-					const nextOptions: Record<string, string | number | boolean> = {
-						...(component.options ?? {}),
-					};
-					for (const [key, value] of Object.entries(options)) {
-						if (value === undefined) {
-							delete nextOptions[key];
-						} else {
-							nextOptions[key] = value;
+		const patchKeys = [
+			...Object.keys(patch).map((key) =>
+				key === "options" && patch.options
+					? `options:${Object.keys(patch.options).sort().join(",")}`
+					: key,
+			),
+		]
+			.sort()
+			.join(",");
+		return this.mutate(
+			(store) => {
+				const page = this.findPage(store, pageId)?.page;
+				const component = page
+					? findComponentLocation(page.components, componentId)?.config
+					: undefined;
+				if (component) {
+					const { options, ...rest } = patch;
+					Object.assign(component, rest);
+					if (options !== undefined) {
+						const nextOptions: Record<string, string | number | boolean> = {
+							...(component.options ?? {}),
+						};
+						for (const [key, value] of Object.entries(options)) {
+							if (value === undefined) {
+								delete nextOptions[key];
+							} else {
+								nextOptions[key] = value;
+							}
+						}
+						component.options =
+							Object.keys(nextOptions).length > 0 ? nextOptions : undefined;
+					}
+					// `undefined` means "remove this key" (e.g. a cleared title).
+					for (const key of Object.keys(rest)) {
+						if ((rest as Record<string, unknown>)[key] === undefined) {
+							delete (component as unknown as Record<string, unknown>)[
+								key
+							];
 						}
 					}
-					component.options =
-						Object.keys(nextOptions).length > 0 ? nextOptions : undefined;
 				}
-				// `undefined` means "remove this key" (e.g. a cleared title).
-				for (const key of Object.keys(rest)) {
-					if ((rest as Record<string, unknown>)[key] === undefined) {
-						delete (component as unknown as Record<string, unknown>)[
-							key
-						];
-					}
-				}
-			}
-		});
+			},
+			{ mergeKey: `updateComponent:${componentId}:${patchKeys}` },
+		);
 	}
 
 	/**
@@ -761,11 +906,14 @@ export class DashboardRepository {
 
 	async renamePage(pageId: string, name: string): Promise<DashboardStoreData> {
 		const trimmed = name.trim();
-		return this.mutate((store) => {
-			if (!trimmed) return;
-			const page = this.findPage(store, pageId)?.page;
-			if (page) page.name = trimmed;
-		});
+		return this.mutate(
+			(store) => {
+				if (!trimmed) return;
+				const page = this.findPage(store, pageId)?.page;
+				if (page) page.name = trimmed;
+			},
+			{ mergeKey: `renamePage:${pageId}` },
+		);
 	}
 
 	async updatePageLayout(
@@ -774,110 +922,173 @@ export class DashboardRepository {
 		rowHeight: number,
 		gap: number,
 	): Promise<DashboardStoreData> {
-		return this.mutate((store) => {
-			const page = this.findPage(store, pageId)?.page;
-			if (!page) return;
-			const oldMetrics = {
-				rowHeight: page.rowHeight ?? PAGE_ROW_HEIGHT_DEFAULT,
-				gap: page.gap ?? PAGE_GAP_DEFAULT,
-			};
-			const nextMetrics = {
-				rowHeight: Number.isFinite(rowHeight)
-					? Math.min(
-							PAGE_ROW_HEIGHT_MAX,
-							Math.max(
-								PAGE_ROW_HEIGHT_MIN,
-								Math.round(rowHeight),
-							),
-						)
-					: PAGE_ROW_HEIGHT_DEFAULT,
-				gap: Number.isFinite(gap)
-					? Math.min(
-							PAGE_GAP_MAX,
-							Math.max(PAGE_GAP_MIN, Math.round(gap)),
-						)
-					: PAGE_GAP_DEFAULT,
-			};
-			if (
-				oldMetrics.rowHeight !== nextMetrics.rowHeight ||
-				oldMetrics.gap !== nextMetrics.gap
-			) {
-				page.components = rescalePageLayout(
-					page.components,
-					oldMetrics,
-					nextMetrics,
+		return this.mutate(
+			(store) => {
+				const page = this.findPage(store, pageId)?.page;
+				if (!page) return;
+				const oldMetrics = {
+					rowHeight: page.rowHeight ?? PAGE_ROW_HEIGHT_DEFAULT,
+					gap: page.gap ?? PAGE_GAP_DEFAULT,
+				};
+				const nextMetrics = {
+					rowHeight: Number.isFinite(rowHeight)
+						? Math.min(
+								PAGE_ROW_HEIGHT_MAX,
+								Math.max(
+									PAGE_ROW_HEIGHT_MIN,
+									Math.round(rowHeight),
+								),
+							)
+						: PAGE_ROW_HEIGHT_DEFAULT,
+					gap: Number.isFinite(gap)
+						? Math.min(
+								PAGE_GAP_MAX,
+								Math.max(PAGE_GAP_MIN, Math.round(gap)),
+							)
+						: PAGE_GAP_DEFAULT,
+				};
+				if (
+					oldMetrics.rowHeight !== nextMetrics.rowHeight ||
+					oldMetrics.gap !== nextMetrics.gap
+				) {
+					page.components = rescalePageLayout(
+						page.components,
+						oldMetrics,
+						nextMetrics,
+					);
+				}
+				page.columns = columns === 24 ? 24 : 12;
+				page.rowHeight = nextMetrics.rowHeight;
+				page.gap = nextMetrics.gap;
+			},
+			{ mergeKey: `updatePageLayout:${pageId}` },
+		);
+	}
+
+	async updatePageTheme(
+		pageId: string,
+		theme: DashboardTheme | undefined,
+	): Promise<DashboardStoreData> {
+		return this.mutate(
+			(store) => {
+				const page = this.findPage(store, pageId)?.page;
+				if (!page) return;
+				const normalized = normalizeTheme(theme);
+				if (normalized) page.theme = normalized;
+				else delete page.theme;
+			},
+			(store) => {
+				const page = this.findPage(store, pageId)?.page;
+				return {
+					mergeKey: `updatePageTheme:${pageId}:${themeDiffKey(
+						page?.theme,
+						normalizeTheme(theme),
+					)}`,
+				};
+			},
+		);
+	}
+
+	async updateDashboardTheme(
+		dashboardId: string,
+		theme: DashboardTheme | undefined,
+	): Promise<DashboardStoreData> {
+		return this.mutate(
+			(store) => {
+				const dashboard = store.dashboards.find(
+					(item) => item.id === dashboardId,
 				);
-			}
-			page.columns = columns === 24 ? 24 : 12;
-			page.rowHeight = nextMetrics.rowHeight;
-			page.gap = nextMetrics.gap;
-		});
+				if (!dashboard) return;
+				const normalized = normalizeTheme(theme);
+				if (normalized) dashboard.theme = normalized;
+				else delete dashboard.theme;
+			},
+			(store) => {
+				const dashboard = store.dashboards.find(
+					(item) => item.id === dashboardId,
+				);
+				return {
+					mergeKey: `updateDashboardTheme:${dashboardId}:${themeDiffKey(
+						dashboard?.theme,
+						normalizeTheme(theme),
+					)}`,
+				};
+			},
+		);
 	}
 
 	async removePage(pageId: string): Promise<DashboardStoreData> {
-		return this.mutate((store) => {
-			const hit = this.findPage(store, pageId);
-			if (!hit) return;
-			const { dashboard } = hit;
-			// Deleting a parent takes its subpages with it.
-			const removed = new Set([
-				pageId,
-				...descendantsOf(dashboard.pages, pageId).map(
-					(page) => page.id,
-				),
-			]);
-			// The dashboard always needs a canvas: judge by what is left.
-			if (dashboard.pages.length - removed.size <= 0) return;
-			dashboard.pages = dashboard.pages.filter(
-				(page) => !removed.has(page.id),
-			);
-			if (dashboard.lastPageId && removed.has(dashboard.lastPageId)) {
-				dashboard.lastPageId = dashboard.pages[0]?.id;
-			}
-		});
+		return this.mutate(
+			(store) => {
+				const hit = this.findPage(store, pageId);
+				if (!hit) return;
+				const { dashboard } = hit;
+				// Deleting a parent takes its subpages with it.
+				const removed = new Set([
+					pageId,
+					...descendantsOf(dashboard.pages, pageId).map(
+						(page) => page.id,
+					),
+				]);
+				// The dashboard always needs a canvas: judge by what is left.
+				if (dashboard.pages.length - removed.size <= 0) return;
+				dashboard.pages = dashboard.pages.filter(
+					(page) => !removed.has(page.id),
+				);
+				if (dashboard.lastPageId && removed.has(dashboard.lastPageId)) {
+					dashboard.lastPageId = dashboard.pages[0]?.id;
+				}
+			},
+			{ undoable: false, clearHistory: true },
+		);
 	}
 
 	async addDashboard(
 		workspace: DashboardWorkspace,
 	): Promise<DashboardStoreData> {
-		return this.mutate((store) => {
-			if (store.dashboards.some((item) => item.id === workspace.id)) {
-				return;
-			}
-			const takenPageIds = new Set(
-				store.dashboards.flatMap((item) =>
-					item.pages.map((page) => page.id),
-				),
-			);
-			const pages =
-				workspace.pages.length > 0
-					? workspace.pages
-					: [
-							{
-								id: uniqueId(
-									`page:default-${slugOf(workspace.id)}`,
-									takenPageIds,
-								),
-								name: DEFAULT_PAGE_NAME,
-								components: [],
-							},
-						];
-			const lastPageId =
-				workspace.lastPageId ?? pages[0]?.id;
-			const dashboard: DashboardWorkspace = {
-				id: workspace.id,
-				name: workspace.name,
-				pages,
-			};
-			if (
-				lastPageId &&
-				pages.some((page) => page.id === lastPageId)
-			) {
-				dashboard.lastPageId = lastPageId;
-			}
-			store.dashboards.push(dashboard);
-			store.activeDashboardId = dashboard.id;
-		});
+		return this.mutate(
+			(store) => {
+				if (store.dashboards.some((item) => item.id === workspace.id)) {
+					return;
+				}
+				const takenPageIds = new Set(
+					store.dashboards.flatMap((item) =>
+						item.pages.map((page) => page.id),
+					),
+				);
+				const pages =
+					workspace.pages.length > 0
+						? workspace.pages
+						: [
+								{
+									id: uniqueId(
+										`page:default-${slugOf(workspace.id)}`,
+										takenPageIds,
+									),
+									name: DEFAULT_PAGE_NAME,
+									components: [],
+								},
+							];
+				const lastPageId =
+					workspace.lastPageId ?? pages[0]?.id;
+				const dashboard: DashboardWorkspace = {
+					id: workspace.id,
+					name: workspace.name,
+					pages,
+				};
+				const theme = normalizeTheme(workspace.theme);
+				if (theme) dashboard.theme = theme;
+				if (
+					lastPageId &&
+					pages.some((page) => page.id === lastPageId)
+				) {
+					dashboard.lastPageId = lastPageId;
+				}
+				store.dashboards.push(dashboard);
+				store.activeDashboardId = dashboard.id;
+			},
+			{ undoable: false, clearHistory: true },
+		);
 	}
 
 	async renameDashboard(
@@ -885,13 +1096,16 @@ export class DashboardRepository {
 		name: string,
 	): Promise<DashboardStoreData> {
 		const trimmed = name.trim();
-		return this.mutate((store) => {
-			if (!trimmed) return;
-			const dashboard = store.dashboards.find(
-				(item) => item.id === dashboardId,
-			);
-			if (dashboard) dashboard.name = trimmed;
-		});
+		return this.mutate(
+			(store) => {
+				if (!trimmed) return;
+				const dashboard = store.dashboards.find(
+					(item) => item.id === dashboardId,
+				);
+				if (dashboard) dashboard.name = trimmed;
+			},
+			{ mergeKey: `renameDashboard:${dashboardId}` },
+		);
 	}
 
 	async duplicateDashboard(
@@ -899,107 +1113,120 @@ export class DashboardRepository {
 		name: string,
 	): Promise<DashboardStoreData> {
 		const trimmed = name.trim();
-		return this.mutate((store) => {
-			const source = store.dashboards.find(
-				(item) => item.id === dashboardId,
-			);
-			if (!source) return;
+		return this.mutate(
+			(store) => {
+				const source = store.dashboards.find(
+					(item) => item.id === dashboardId,
+				);
+				if (!source) return;
 
-			const timestamp = Date.now();
-			const takenDashboardIds = new Set(
-				store.dashboards.map((item) => item.id),
-			);
-			const takenPageIds = new Set(
-				store.dashboards.flatMap((item) =>
-					item.pages.map((page) => page.id),
-				),
-			);
-			const takenComponentIds = new Set(
-				store.dashboards.flatMap((item) =>
-					item.pages.flatMap((page) =>
-						collectComponentIds(page.components),
+				const timestamp = Date.now();
+				const takenDashboardIds = new Set(
+					store.dashboards.map((item) => item.id),
+				);
+				const takenPageIds = new Set(
+					store.dashboards.flatMap((item) =>
+						item.pages.map((page) => page.id),
 					),
-				),
-			);
+				);
+				const takenComponentIds = new Set(
+					store.dashboards.flatMap((item) =>
+						item.pages.flatMap((page) =>
+							collectComponentIds(page.components),
+						),
+					),
+				);
 
-			const newId = uniqueId(`dashboard:${timestamp}`, takenDashboardIds);
+				const newId = uniqueId(`dashboard:${timestamp}`, takenDashboardIds);
 
-			const pages: DashboardPage[] = source.pages.map(
-				(page, pageIndex) => {
-					const pageId = uniqueId(
-						`page:${timestamp}-${pageIndex + 1}`,
-						takenPageIds,
-					);
-					takenPageIds.add(pageId);
-					const components = page.components.map((component) =>
-						cloneWithFreshIds(component, () => {
-							const componentId = uniqueId(
-								`component:${timestamp}-${pageIndex + 1}`,
-								takenComponentIds,
-							);
-							takenComponentIds.add(componentId);
-							return componentId;
-						}),
-					);
-					return { ...structuredClone(page), id: pageId, components };
-				},
-			);
+				const pages: DashboardPage[] = source.pages.map(
+					(page, pageIndex) => {
+						const pageId = uniqueId(
+							`page:${timestamp}-${pageIndex + 1}`,
+							takenPageIds,
+						);
+						takenPageIds.add(pageId);
+						const components = page.components.map((component) =>
+							cloneWithFreshIds(component, () => {
+								const componentId = uniqueId(
+									`component:${timestamp}-${pageIndex + 1}`,
+									takenComponentIds,
+								);
+								takenComponentIds.add(componentId);
+								return componentId;
+							}),
+						);
+						return { ...structuredClone(page), id: pageId, components };
+					},
+				);
 
-			const dashboard: DashboardWorkspace = {
-				id: newId,
-				name: trimmed.length > 0 ? trimmed : source.name,
-				pages,
-			};
-			const lastIndex = source.pages.findIndex(
-				(page) => page.id === source.lastPageId,
-			);
-			const lastPage = pages[lastIndex >= 0 ? lastIndex : 0];
-			if (lastPage) dashboard.lastPageId = lastPage.id;
+				const dashboard: DashboardWorkspace = {
+					id: newId,
+					name: trimmed.length > 0 ? trimmed : source.name,
+					pages,
+				};
+				if (source.theme) dashboard.theme = structuredClone(source.theme);
+				const lastIndex = source.pages.findIndex(
+					(page) => page.id === source.lastPageId,
+				);
+				const lastPage = pages[lastIndex >= 0 ? lastIndex : 0];
+				if (lastPage) dashboard.lastPageId = lastPage.id;
 
-			store.dashboards.push(dashboard);
-			store.activeDashboardId = dashboard.id;
-		});
+				store.dashboards.push(dashboard);
+				store.activeDashboardId = dashboard.id;
+			},
+			{ undoable: false, clearHistory: true },
+		);
 	}
 
 	async removeDashboard(
 		dashboardId: string,
 	): Promise<DashboardStoreData> {
-		return this.mutate((store) => {
-			// The last dashboard is never removed: the ribbon needs a landing.
-			if (store.dashboards.length <= 1) return;
-			const remaining = store.dashboards.filter(
-				(item) => item.id !== dashboardId,
-			);
-			if (remaining.length === store.dashboards.length) return;
-			store.dashboards = remaining;
-			if (store.activeDashboardId === dashboardId) {
-				store.activeDashboardId = store.dashboards[0]?.id;
-			}
-		});
+		return this.mutate(
+			(store) => {
+				// The last dashboard is never removed: the ribbon needs a landing.
+				if (store.dashboards.length <= 1) return;
+				const remaining = store.dashboards.filter(
+					(item) => item.id !== dashboardId,
+				);
+				if (remaining.length === store.dashboards.length) return;
+				store.dashboards = remaining;
+				if (store.activeDashboardId === dashboardId) {
+					store.activeDashboardId = store.dashboards[0]?.id;
+				}
+			},
+			{ undoable: false, clearHistory: true },
+		);
 	}
 
 	async setActiveDashboard(
 		dashboardId: string,
 	): Promise<DashboardStoreData> {
-		return this.mutate((store) => {
-			if (store.dashboards.some((item) => item.id === dashboardId)) {
-				store.activeDashboardId = dashboardId;
-			}
-		});
+		return this.mutate(
+			(store) => {
+				if (store.dashboards.some((item) => item.id === dashboardId)) {
+					store.activeDashboardId = dashboardId;
+				}
+			},
+			{ undoable: false },
+		);
 	}
 
 	async setLastPage(
 		dashboardId: string,
 		pageId: string,
 	): Promise<DashboardStoreData> {
-		return this.mutate((store) => {
-			const dashboard = store.dashboards.find(
-				(item) => item.id === dashboardId,
-			);
-			if (!dashboard) return;
-			if (!dashboard.pages.some((page) => page.id === pageId)) return;
-			dashboard.lastPageId = pageId;
-		});
+		return this.mutate(
+			(store) => {
+				const dashboard = store.dashboards.find(
+					(item) => item.id === dashboardId,
+				);
+				if (!dashboard) return;
+				if (!dashboard.pages.some((page) => page.id === pageId)) return;
+				dashboard.lastPageId = pageId;
+			},
+			{ undoable: false },
+		);
 	}
 
 	referenceCount(store: DashboardStoreData, queryId: string): number {
@@ -1022,34 +1249,46 @@ export class DashboardRepository {
 	async addQuery(
 		query: DashboardStoreData["queries"][number],
 	): Promise<DashboardStoreData> {
-		return this.mutate((draft) => {
-			draft.queries.push(query);
-		});
+		return this.mutate(
+			(draft) => {
+				draft.queries.push(query);
+			},
+			{ undoable: false, clearHistory: true },
+		);
 	}
 
 	async updateQuery(
 		query: DashboardStoreData["queries"][number],
 	): Promise<DashboardStoreData> {
-		return this.mutate((draft) => {
-			const index = draft.queries.findIndex((item) => item.id === query.id);
-			if (index >= 0) draft.queries[index] = query;
-		});
+		return this.mutate(
+			(draft) => {
+				const index = draft.queries.findIndex((item) => item.id === query.id);
+				if (index >= 0) draft.queries[index] = query;
+			},
+			{ undoable: false, clearHistory: true },
+		);
 	}
 
 	async deleteQuery(queryId: string): Promise<DashboardStoreData> {
-		return this.mutate((draft) => {
-			draft.queries = draft.queries.filter((item) => item.id !== queryId);
-		});
+		return this.mutate(
+			(draft) => {
+				draft.queries = draft.queries.filter((item) => item.id !== queryId);
+			},
+			{ undoable: false, clearHistory: true },
+		);
 	}
 
 	async deleteQueries(
 		queryIds: readonly string[],
 	): Promise<DashboardStoreData> {
 		const ids = new Set(queryIds);
-		return this.mutate((draft) => {
-			if (ids.size === 0) return;
-			draft.queries = draft.queries.filter((item) => !ids.has(item.id));
-		});
+		return this.mutate(
+			(draft) => {
+				if (ids.size === 0) return;
+				draft.queries = draft.queries.filter((item) => !ids.has(item.id));
+			},
+			{ undoable: false, clearHistory: true },
+		);
 	}
 
 	/**
@@ -1134,6 +1373,7 @@ export class DashboardRepository {
 				}
 			});
 			this.notify(next);
+			this.clearHistory();
 			return { store: next, customFilters: mergedFilters };
 		});
 	}

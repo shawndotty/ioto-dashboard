@@ -334,6 +334,19 @@
     padding: 16px 20px 32px;
 }
 
+/* 主题 token 仅在显式设置时生效，未配置外观保持原样。 */
+.ioto-custom-dashboard-view.has-theme-bg {
+    background: var(--ioto-dashboard-bg);
+}
+
+.ioto-dashboard-modal--component-zoom .ioto-dashboard-zoom__stage.has-theme-bg {
+    background: var(--ioto-dashboard-bg);
+}
+
+.ioto-custom-dashboard-view.has-theme-accent .ioto-dashboard-card.is-selected {
+    outline-color: var(--ioto-dashboard-accent);
+}
+
 /* 导出瞬时态：只作用于离屏克隆宿主，避免过渡旧值 / 编辑焦点框 / 光标入图。 */
 .ioto-custom-dashboard-view.is-exporting,
 .ioto-custom-dashboard-view.is-exporting * {
@@ -815,6 +828,29 @@
     .ioto-dashboard-card.has-custom-bg
     .ioto-dashboard-card-header {
     background: transparent;
+}
+
+/* 网格/看板主题设置卡片底色时，标题栏跟随卡片底色。 */
+.ioto-custom-dashboard-view.has-theme-card-bg .ioto-dashboard-card-header {
+    background: transparent;
+}
+
+/* 编辑态隐藏组件占位卡：可选中、可打开检查器恢复显示。 */
+.ioto-custom-dashboard-view .ioto-dashboard-card.is-hidden-in-edit-placeholder {
+    border-style: dashed;
+    background: transparent;
+}
+
+.ioto-custom-dashboard-view .ioto-hidden-in-edit-body {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.ioto-custom-dashboard-view .ioto-hidden-in-edit-marker {
+    color: var(--text-muted);
+    font-size: var(--font-ui-smaller);
+    text-align: center;
 }
 
 /* 文字对齐只作用于卡片正文，标题栏始终保持默认对齐 */
@@ -2937,6 +2973,11 @@ body.mod-macos.is-hidden-frameless:not(.is-fullscreen)
     display: none;
 }
 
+/* 组件级窄屏响应式隐藏：只影响表现，不影响请求计划。 */
+.ioto-custom-dashboard-view.is-narrow .ioto-dashboard-card.is-hide-narrow {
+    display: none;
+}
+
 /* Grid collapses to one column on narrow viewports; spans must reset or cards get squashed. */
 .ioto-custom-dashboard-view.is-narrow
     .ioto-dashboard-grid:not(.is-nested) {
@@ -3306,6 +3347,30 @@ body.mod-macos.is-hidden-frameless:not(.is-fullscreen)
     flex: 1 1 40%;
     min-width: 0;
     width: auto;
+}
+
+.ioto-inspector-theme-range-row .ioto-inspector-reset {
+    flex: 0 0 auto;
+}
+
+.ioto-inspector-theme-range-row .ioto-inspector-reset[hidden] {
+    display: none;
+}
+
+.ioto-inspector-theme-status {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--ioto-inspector-space-inline);
+}
+
+.ioto-inspector-theme-status-text {
+    color: var(--text-muted);
+    font-size: var(--font-ui-smaller);
+}
+
+.ioto-inspector-theme-status .ioto-inspector-theme-clear[hidden] {
+    display: none;
 }
 
 .ioto-inspector-field > label.ioto-inspector-toggle {

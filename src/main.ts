@@ -372,6 +372,32 @@ export default class IotoDashboardPlugin extends Plugin {
 		});
 
 		this.addCommand({
+			id: "undo-ioto-canvas-edit",
+			name: t("COMMAND_UNDO_CANVAS_EDIT"),
+			checkCallback: (checking: boolean) => {
+				const view = this.app.workspace.getActiveViewOfType(
+					CustomDashboardView,
+				);
+				if (!view?.canUndoEdit()) return false;
+				if (!checking) view.undoEdit();
+				return true;
+			},
+		});
+
+		this.addCommand({
+			id: "redo-ioto-canvas-edit",
+			name: t("COMMAND_REDO_CANVAS_EDIT"),
+			checkCallback: (checking: boolean) => {
+				const view = this.app.workspace.getActiveViewOfType(
+					CustomDashboardView,
+				);
+				if (!view?.canRedoEdit()) return false;
+				if (!checking) view.redoEdit();
+				return true;
+			},
+		});
+
+		this.addCommand({
 			id: "toggle-ioto-canvas-zen-mode",
 			name: t("COMMAND_TOGGLE_CANVAS_ZEN_MODE"),
 			checkCallback: (checking: boolean) => {

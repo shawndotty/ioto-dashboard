@@ -1,5 +1,6 @@
 import { MEASURE_IDS, VIEW_IDS } from "./dataset/types";
 import { MAX_CONTAINER_DEPTH } from "./hierarchy";
+import { normalizeTheme } from "./theme";
 import type {
 	DashboardComponentConfig,
 	DashboardPage,
@@ -169,5 +170,7 @@ export function toPage(
 			Math.max(PAGE_GAP_MIN, Math.round(value.gap)),
 		);
 	}
+	const theme = normalizeTheme(value.theme);
+	if (theme) page.theme = theme;
 	return page;
 }

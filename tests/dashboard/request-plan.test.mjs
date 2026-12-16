@@ -147,3 +147,132 @@ test('request order is stable regardless of component order', () => {
 	assert.deepEqual(first.metricRequests, second.metricRequests);
 	assert.deepEqual(first.datasetRequests, second.datasetRequests);
 });
+
+test('static hide rules filter requests per mode while hideOnNarrow never does', () => {
+	const hiddenInView = component('hidden-view', 'kpi', 'q1', {
+		options: { hideInView: true },
+	});
+	const hiddenInEdit = component('hidden-edit', 'kpi', 'q2', {
+		options: { hideInEdit: true },
+	});
+	const narrow = component('narrow', 'list', 'q3', {
+		options: { hideOnNarrow: true },
+	});
+
+	const viewPlan = collectPageRequests(
+		page('p1', [hiddenInView, hiddenInEdit, narrow]),
+		registry,
+		queries,
+	);
+	assert.deepEqual(viewPlan.metricRequests.map((item) => item.queryId), ['q2']);
+	assert.deepEqual(viewPlan.datasetRequests.map((item) => item.queryId), [
+		'q3',
+	]);
+
+	const editPlan = collectPageRequests(
+		page('p1', [hiddenInView, hiddenInEdit, narrow]),
+		registry,
+		queries,
+		{ editMode: true },
+	);
+	assert.deepEqual(editPlan.metricRequests.map((item) => item.queryId), ['q1']);
+	assert.deepEqual(editPlan.datasetRequests.map((item) => item.queryId), [
+		'q3',
+	]);
+});
+
+test('hiding a container omits its subtree without touching siblings', () => {
+	const container = component('shell', 'container', '', {
+		options: { hideInView: true },
+		children: [
+			component('inner-kpi', 'kpi', 'q2'),
+			component('inner-list', 'list', 'q3'),
+		],
+	});
+	const sibling = component('sibling', 'kpi', 'q1');
+	const target = page('p1', [container, sibling]);
+
+	const viewPlan = collectPageRequests(target, registry, queries);
+	assert.deepEqual(viewPlan.metricRequests.map((item) => item.queryId), ['q1']);
+	assert.deepEqual(viewPlan.datasetRequests, []);
+	assert.deepEqual([...viewPlan.queryIds].sort(), ['q1']);
+
+	const editPlan = collectPageRequests(target, registry, queries, {
+		editMode: true,
+	});
+	assert.deepEqual(editPlan.metricRequests.map((item) => item.queryId), [
+		'q1',
+		'q2',
+	]);
+	assert.deepEqual(editPlan.datasetRequests.map((item) => item.queryId), [
+		'q3',
+	]);
+	assert.deepEqual([...editPlan.queryIds].sort(), ['q1', 'q2', 'q3']);
+});
+
+test('hidden components do not change duplicate visible request keys', () => {
+	const visible = [
+		component('a', 'kpi', 'q1'),
+		component('b', 'kpi', 'q1'),
+	];
+	const plan = collectPageRequests(
+		page('p1', [
+			...visible,
+			component('hidden', 'kpi', 'q1', {
+				options: { hideInView: true },
+			}),
+		]),
+		registry,
+		queries,
+	);
+	const baseline = collectPageRequests(page('p1', visible), registry, queries);
+	assert.deepEqual(plan.metricRequests, baseline.metricRequests);
+	assert.equal(plan.metricRequests.length, 1);
+});
+
+test('hiding a child keeps sibling requests and nested edit-mode rules', () => {
+	const target = page('p1', [
+		component('shell', 'container', '', {
+			children: [
+				component('child-hidden-view', 'kpi', 'q1', {
+					options: { hideInView: true },
+				}),
+				component('child-visible', 'kpi', 'q2'),
+			],
+		}),
+	]);
+	const viewPlan = collectPageRequests(target, registry, queries);
+	assert.deepEqual(viewPlan.metricRequests.map((item) => item.queryId), ['q2']);
+	const editPlan = collectPageRequests(target, registry, queries, {
+		editMode: true,
+	});
+	assert.deepEqual(editPlan.metricRequests.map((item) => item.queryId), [
+		'q1',
+		'q2',
+	]);
+});
+
+test('display options never alter request construction or keys', () => {
+	const plain = collectPageRequests(
+		page('p1', [
+			component('a', 'kpi', 'q1'),
+			component('b', 'list', 'q2'),
+		]),
+		registry,
+		queries,
+	);
+	const styled = collectPageRequests(
+		page('p1', [
+			component('a', 'kpi', 'q1', {
+				options: { hideTitle: true, hideOnNarrow: true, cardRadius: 4 },
+			}),
+			component('b', 'list', 'q2', {
+				options: { hideTitle: true, hideOnNarrow: true },
+			}),
+		]),
+		registry,
+		queries,
+	);
+	assert.deepEqual(styled.metricRequests, plain.metricRequests);
+	assert.deepEqual(styled.datasetRequests, plain.datasetRequests);
+});

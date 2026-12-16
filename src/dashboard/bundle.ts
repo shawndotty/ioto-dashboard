@@ -12,6 +12,7 @@ import { isRecord, toPage, uniqueId } from "./schema";
 import { findEquivalentQuery } from "./query-equivalence";
 import { createDefaultPage, ensureDashboardHasPage } from "./page-defaults";
 import { toQuery } from "./query-normalize";
+import { normalizeTheme } from "./theme";
 import type {
 	DashboardComponentConfig,
 	DashboardPage,
@@ -887,6 +888,8 @@ function planBackup(
 						: t("DASHBOARD_DEFAULT_NAME", ["1"]),
 				pages: normalizePageTree(uniquePages),
 			};
+			const theme = normalizeTheme(raw.theme);
+			if (theme) dashboard.theme = theme;
 			if (
 				typeof raw.lastPageId === "string" &&
 				uniquePages.some((page) => page.id === raw.lastPageId)
@@ -1058,6 +1061,8 @@ export function planImport(
 			name,
 			pages,
 		};
+		const theme = normalizeTheme(rawDashboard.theme);
+		if (theme) dashboard.theme = theme;
 		const lastPageId =
 			typeof rawDashboard.lastPageId === "string"
 				? pageIdMap.get(rawDashboard.lastPageId)

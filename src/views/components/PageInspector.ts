@@ -1,12 +1,15 @@
 import { Menu, debounce, setIcon, type Debouncer } from "obsidian";
 import { t } from "../../lang/helpers";
 import type { PageInspectorState } from "../../dashboard/inspector-service";
+import type { DashboardTheme } from "../../dashboard/types";
+import { ThemeFields } from "./theme-fields";
 
 export interface PageInspectorDeps {
 	rename(name: string): void;
 	duplicate(): void;
 	exportPage(): void;
 	setLayout(columns: 12 | 24, rowHeight: number, gap: number): void;
+	setTheme(theme: DashboardTheme): void;
 	setParent(parentId: string | null): void;
 	remove(): void;
 }
@@ -34,6 +37,7 @@ export class PageInspector {
 	private rowHeightValueEl: HTMLElement | null = null;
 	private gapInput: HTMLInputElement | null = null;
 	private gapValueEl: HTMLElement | null = null;
+	private themeFields: ThemeFields | null = null;
 	private menuButtonEl: HTMLButtonElement | null = null;
 	private nameDebouncer: Debouncer<[string], void> | null = null;
 	/** Session-only collapse state keyed by section title key, never persisted. */
@@ -137,6 +141,7 @@ export class PageInspector {
 
 		this.buildBasicSection(state);
 		this.buildLayoutSection(state);
+		this.buildThemeSection(state);
 	}
 
 	private createMenuButton(
@@ -447,6 +452,15 @@ export class PageInspector {
 		this.gapValueEl = gapValue;
 	}
 
+	private buildThemeSection(state: PageInspectorState): void {
+		const section = this.createSection("INSPECTOR_SECTION_PAGE_THEME");
+		this.themeFields = new ThemeFields(section, {
+			onChange: (theme) => this.deps.setTheme(theme),
+			showStatus: true,
+		});
+		this.themeFields.sync(state.target.theme, state.editable);
+	}
+
 	private syncValues(state: PageInspectorState): void {
 		const target = state.target;
 		this.dashboardCrumbEl?.setText(target.dashboardName);
@@ -481,6 +495,7 @@ export class PageInspector {
 			this.gapInput.disabled = !state.editable;
 		}
 		this.gapValueEl?.setText(`${target.gap}px`);
+		this.themeFields?.sync(target.theme, state.editable);
 		this.syncParentField(state);
 		if (this.menuButtonEl) {
 			this.menuButtonEl.disabled = !state.editable;
@@ -524,6 +539,7 @@ export class PageInspector {
 		this.rowHeightValueEl = null;
 		this.gapInput = null;
 		this.gapValueEl = null;
+		this.themeFields = null;
 		this.menuButtonEl = null;
 	}
 }

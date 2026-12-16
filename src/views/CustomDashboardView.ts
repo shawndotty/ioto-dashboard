@@ -59,6 +59,17 @@ import {
 	type DatasetColumn,
 } from "../dashboard/dataset/types";
 import { collectPageRequests } from "../dashboard/request-plan";
+import {
+	THEME_CSS_VAR_NAMES,
+	effectiveTheme,
+	themeClassNames,
+	themeCssVars,
+} from "../dashboard/theme";
+import {
+	isComponentOmittedFromDom,
+	isHiddenInMode,
+	isHiddenOnNarrow,
+} from "../dashboard/visibility";
 import { columnsForArrange } from "../dashboard/dataset/columns";
 import { objectForArrange } from "../dashboard/dataset/object";
 import {
@@ -159,7 +170,6 @@ import {
 	uniqueDashboardName,
 } from "../ui/dashboard-manager";
 import { FolderContentsModal } from "../ui/folder-contents-modal";
-import { PageLayoutModal } from "../ui/page-layout-modal";
 import { PageNameModal } from "../ui/page-name-modal";
 import { PagePickerModal, type PageTarget } from "../ui/page-picker";
 import { armPointerDrag, bindPointerSession } from "../ui/pointer-session";
@@ -255,6 +265,8 @@ export class CustomDashboardView extends ItemView {
 		.toString(36)
 		.slice(2, 8)}`;
 	private selectedComponentId: string | null = null;
+	private undoButtonEl: HTMLButtonElement | null = null;
+	private redoButtonEl: HTMLButtonElement | null = null;
 	private readonly arrangeSessions = new Map<string, ArrangeSession>();
 	/** 查看态被折叠的容器；仅会话内有效，重载/重开视图即复位。 */
 	private readonly collapsedContainers = new Set<string>();
@@ -576,6 +588,8 @@ export class CustomDashboardView extends ItemView {
 		this.subpagesToggleEl = null;
 		this.emptyEl = null;
 		this.gridEl = null;
+		this.undoButtonEl = null;
+		this.redoButtonEl = null;
 		this.toolbarSignature = "";
 		this.pagesSignature = "";
 		this.subpagesSignature = "";
@@ -587,6 +601,7 @@ export class CustomDashboardView extends ItemView {
 		this.ensureShell();
 		this.contentEl.toggleClass("is-zen", this.isZenMode);
 		this.contentEl.toggleClass("is-mobile", Platform.isMobile);
+		this.applyTheme();
 		this.syncToolbar();
 		this.syncBanner();
 		this.syncPagesBar();
@@ -699,11 +714,14 @@ export class CustomDashboardView extends ItemView {
 			selected?.id ?? "",
 			selectedTitle,
 		].join("|");
+		this.syncHistoryToolbarButtons();
 		if (signature === this.toolbarSignature) return;
 		this.toolbarSignature = signature;
 		const toolbar = this.toolbarEl;
 		if (!toolbar) return;
 		toolbar.empty();
+		this.undoButtonEl = null;
+		this.redoButtonEl = null;
 
 		const title = toolbar.createDiv({ cls: "ioto-dashboard-toolbar-title" });
 		title.createEl("h2", {
@@ -772,6 +790,20 @@ export class CustomDashboardView extends ItemView {
 			);
 		}
 		if (this.editMode) {
+			this.undoButtonEl = this.addIconToolbarButton(
+				actions,
+				"undo-2",
+				t("DASHBOARD_UNDO_EDIT"),
+				() => this.undoEdit(),
+				"ioto-dashboard-history-undo",
+			);
+			this.redoButtonEl = this.addIconToolbarButton(
+				actions,
+				"redo-2",
+				t("DASHBOARD_REDO_EDIT"),
+				() => this.redoEdit(),
+				"ioto-dashboard-history-redo",
+			);
 			this.addToolbarButton(
 				actions,
 				"plus",
@@ -807,6 +839,53 @@ export class CustomDashboardView extends ItemView {
 				"ioto-dashboard-zen-enter",
 			);
 		}
+		this.syncHistoryToolbarButtons();
+	}
+
+	private syncHistoryToolbarButtons(): void {
+		const canUndo = this.canUndoEdit();
+		const canRedo = this.canRedoEdit();
+		if (this.undoButtonEl) this.undoButtonEl.disabled = !canUndo;
+		if (this.redoButtonEl) this.redoButtonEl.disabled = !canRedo;
+	}
+
+	canUndoEdit(): boolean {
+		return this.editMode && this.plugin.dashboardRepository.canUndo();
+	}
+
+	canRedoEdit(): boolean {
+		return this.editMode && this.plugin.dashboardRepository.canRedo();
+	}
+
+	private isTextInputFocused(): boolean {
+		const active = this.contentEl.ownerDocument
+			.activeElement as HTMLElement | null;
+		if (!active || !this.contentEl.contains(active)) return false;
+		return Boolean(
+			active.closest(
+				"input, textarea, select, [contenteditable='true']",
+			),
+		);
+	}
+
+	undoEdit(): void {
+		if (!this.editMode || this.isTextInputFocused()) return;
+		void (async () => {
+			const store = await this.plugin.dashboardRepository.undo();
+			if (!store) return;
+			this.store = store;
+			this.render();
+		})();
+	}
+
+	redoEdit(): void {
+		if (!this.editMode || this.isTextInputFocused()) return;
+		void (async () => {
+			const store = await this.plugin.dashboardRepository.redo();
+			if (!store) return;
+			this.store = store;
+			this.render();
+		})();
 	}
 
 	private openDashboardManager(): void {
@@ -1011,6 +1090,34 @@ export class CustomDashboardView extends ItemView {
 			"--ioto-dashboard-gap",
 			`${page?.gap ?? PAGE_GAP_DEFAULT}px`,
 		);
+		this.applyTheme(grid);
+	}
+
+	private activeTheme() {
+		return effectiveTheme(
+			this.activeDashboard?.theme,
+			this.activePage?.theme,
+		);
+	}
+
+	/** Writes resolved theme tokens to the content root and the page grid. */
+	private applyTheme(grid: HTMLElement | null = this.gridEl): void {
+		const theme = this.activeTheme();
+		const vars = themeCssVars(theme);
+		const classes = themeClassNames(theme);
+		for (const element of [this.contentEl, grid]) {
+			if (!element) continue;
+			for (const name of THEME_CSS_VAR_NAMES) {
+				element.style.removeProperty(name);
+			}
+			for (const name of ["has-theme-bg", "has-theme-accent", "has-theme-card-bg"]) {
+				element.removeClass(name);
+			}
+			for (const name of classes) element.addClass(name);
+			for (const [name, value] of Object.entries(vars)) {
+				element.style.setProperty(name, value);
+			}
+		}
 	}
 
 	/** Page grid row gap; falls back to the CSS default when unreadable. */
@@ -1619,7 +1726,7 @@ export class CustomDashboardView extends ItemView {
 			setTooltip(layout, t("PAGE_LAYOUT_TITLE"));
 			layout.onClickEvent((event) => {
 				event.stopPropagation();
-				this.openPageLayout(page);
+				this.openPageSettings(page, "layout");
 			});
 			const rename = tab.createEl("button", {
 				cls: "ioto-dashboard-page-tool ioto-dashboard-page-tool--rename",
@@ -1969,29 +2076,6 @@ export class CustomDashboardView extends ItemView {
 		}).open();
 	}
 
-	private openPageLayout(page: DashboardPage): void {
-		new PageLayoutModal(
-			this.app,
-			{
-				columns: page.columns,
-				rowHeight: page.rowHeight,
-				gap: page.gap ?? PAGE_GAP_DEFAULT,
-			},
-			(columns, rowHeight, gap) => {
-				void (async () => {
-					this.store =
-						await this.plugin.dashboardRepository.updatePageLayout(
-							page.id,
-							columns,
-							rowHeight,
-							gap,
-						);
-					this.render();
-				})();
-			},
-		).open();
-	}
-
 	private confirmRemovePage(page: DashboardPage): void {
 		const dashboard = this.activeDashboard;
 		if (!dashboard) return;
@@ -2065,7 +2149,7 @@ export class CustomDashboardView extends ItemView {
 		label: string,
 		onClick: (event: MouseEvent, button: HTMLButtonElement) => void,
 		extraClass?: string,
-	): void {
+	): HTMLButtonElement {
 		const button = container.createEl("button", {
 			cls: extraClass
 				? `clickable-icon ioto-icon-button ${extraClass}`
@@ -2075,6 +2159,7 @@ export class CustomDashboardView extends ItemView {
 		setIcon(button, icon);
 		setTooltip(button, label);
 		button.onClickEvent((event) => onClick(event, button));
+		return button;
 	}
 
 	private refreshAllSources(): void {
@@ -2314,14 +2399,17 @@ export class CustomDashboardView extends ItemView {
 			const id = element.dataset.componentId;
 			if (id) existing.set(id, element);
 		}
-		const wanted = new Set(components.map((config) => config.id));
+		const visible = components.filter(
+			(config) => this.editMode || !isHiddenInMode(config, false),
+		);
+		const wanted = new Set(visible.map((config) => config.id));
 		for (const [id, element] of existing) {
 			if (wanted.has(id)) continue;
 			element.remove();
 			existing.delete(id);
 		}
 		const nodes: HTMLElement[] = [];
-		for (const config of components) {
+		for (const config of visible) {
 			const signature = this.cardSignature(config);
 			let element = existing.get(config.id);
 			if (!element || element.dataset.cardSignature !== signature) {
@@ -2450,6 +2538,10 @@ export class CustomDashboardView extends ItemView {
 		const size = clampSize(config.w, config.h, this.boundsFor(config));
 		card.style.gridColumn = `span ${size.w}`;
 		card.style.gridRow = `span ${size.h}`;
+		card.toggleClass("is-hide-narrow", isHiddenOnNarrow(config));
+		if (this.editMode && isHiddenInMode(config, true)) {
+			return this.renderHiddenInEditPlaceholder(card, config, definition);
+		}
 		if (this.editMode) {
 			card.addEventListener("click", (event) => {
 				// Nested cards handle their own selection; the container ignores it.
@@ -2731,6 +2823,48 @@ export class CustomDashboardView extends ItemView {
 				arrange,
 			);
 		}
+		return card;
+	}
+
+	/** Lightweight edit-mode stand-in so a hidden component can be re-selected. */
+	private renderHiddenInEditPlaceholder(
+		card: HTMLElement,
+		config: DashboardComponentConfig,
+		definition: ComponentDefinition | undefined,
+	): HTMLElement {
+		const title = this.titleOf(config, definition);
+		card.addClass("is-hidden-in-edit-placeholder");
+		card.setAttr("aria-label", title);
+		card.addEventListener("click", (event) => {
+			const owner = this.cardOwnerOf(event);
+			if (owner && owner !== card) return;
+			const target = event.target as HTMLElement | null;
+			if (
+				target?.closest(
+					"button, .ioto-card-drag-handle, .ioto-card-resize-handle",
+				)
+			) {
+				return;
+			}
+			this.selectComponent(config.id);
+		});
+		card.addEventListener("contextmenu", (event) => {
+			const owner = this.cardOwnerOf(event);
+			if (owner && owner !== card) return;
+			this.openCardMenu(event, config);
+		});
+		const header = card.createDiv({ cls: "ioto-dashboard-card-header" });
+		header.createDiv({
+			cls: "ioto-dashboard-card-title",
+			text: title,
+		});
+		const body = card.createDiv({
+			cls: "ioto-dashboard-card-body ioto-hidden-in-edit-body",
+		});
+		body.createDiv({
+			cls: "ioto-hidden-in-edit-marker",
+			text: t("HIDDEN_IN_EDIT_PLACEHOLDER"),
+		});
 		return card;
 	}
 
@@ -3039,6 +3173,8 @@ export class CustomDashboardView extends ItemView {
 		)) {
 			const config = byId.get(element.dataset.componentId ?? "");
 			if (!config || !zoomEnabledFor(config)) continue;
+			if (isHiddenInMode(config, this.editMode)) continue;
+			if (this.isNarrow && isHiddenOnNarrow(config)) continue;
 			items.push({
 				config,
 				title: this.titleOf(config, this.registry.get(config.type)),
@@ -3052,6 +3188,7 @@ export class CustomDashboardView extends ItemView {
 		if (items.length === 0) return;
 		const modal = new ComponentZoomModal(this.app, {
 			items,
+			theme: this.activeTheme(),
 			hoverParent: this,
 			startIndex: Math.max(
 				0,
@@ -3598,6 +3735,15 @@ export class CustomDashboardView extends ItemView {
 		const id = this.selectedComponentId;
 		if (id) {
 			const page = this.activePage;
+			if (
+				page &&
+				isComponentOmittedFromDom(page.components, id, this.editMode)
+			) {
+				this.selectedComponentId = null;
+				this.syncSelectionClasses();
+				this.plugin.inspectorService.clear(this.leafId);
+				return;
+			}
 			if (page && findComponentLocation(page.components, id)) return;
 			this.selectedComponentId = null;
 			this.plugin.inspectorService.clear(this.leafId);
@@ -3731,6 +3877,12 @@ export class CustomDashboardView extends ItemView {
 							controller.setPageLayout(columns, rowHeight, gap);
 						}
 					},
+					setTheme: (theme) => {
+						const controller = service.current()?.controller;
+						if (controller?.kind === "page") {
+							controller.setPageTheme(theme);
+						}
+					},
 					setParent: (parentId) => {
 						const controller = service.current()?.controller;
 						if (controller?.kind === "page") {
@@ -3749,6 +3901,12 @@ export class CustomDashboardView extends ItemView {
 						const controller = service.current()?.controller;
 						if (controller?.kind === "pages") {
 							controller.switchPage(id);
+						}
+					},
+					setDashboardTheme: (theme) => {
+						const controller = service.current()?.controller;
+						if (controller?.kind === "pages") {
+							controller.setDashboardTheme(theme);
 						}
 					},
 					create: () => {
@@ -3941,6 +4099,16 @@ export class CustomDashboardView extends ItemView {
 					this.render();
 				})();
 			},
+			setPageTheme: (theme) => {
+				void (async () => {
+					this.store =
+						await this.plugin.dashboardRepository.updatePageTheme(
+							pageId,
+							theme,
+						);
+					this.render();
+				})();
+			},
 			setPageParent: (parentId) => void this.applyPageParent(pageId, parentId),
 			removePage: () => {
 				const page = this.activeDashboard?.pages.find(
@@ -3953,11 +4121,6 @@ export class CustomDashboardView extends ItemView {
 
 	private openPageSettings(page: DashboardPage, focus?: InspectorFocus): void {
 		if (!this.editMode) return;
-		if (Platform.isMobile) {
-			if (focus === "name") this.openRenamePage(page);
-			else this.openPageLayout(page);
-			return;
-		}
 		const dashboard = this.activeDashboard;
 		if (!dashboard?.pages.some((item) => item.id === page.id)) return;
 		if (this.activePage?.id !== page.id) this.switchPage(page.id);
@@ -4025,6 +4188,8 @@ export class CustomDashboardView extends ItemView {
 				path.length > 1
 					? path.map((item) => item.name).join(" / ")
 					: null,
+			theme: page.theme,
+			inheritedTheme: dashboard.theme,
 		};
 	}
 
@@ -4049,6 +4214,7 @@ export class CustomDashboardView extends ItemView {
 			dashboardId: dashboard.id,
 			dashboardName: dashboard.name,
 			activePageId: activeId,
+			dashboardTheme: dashboard.theme,
 			pages: dashboard.pages.map((page) => ({
 				id: page.id,
 				name: page.name,
@@ -4091,6 +4257,16 @@ export class CustomDashboardView extends ItemView {
 					? this.pagesInspectorTarget()
 					: null,
 			switchPage: (pageId) => this.switchPage(pageId),
+			setDashboardTheme: (theme) => {
+				void (async () => {
+					this.store =
+						await this.plugin.dashboardRepository.updateDashboardTheme(
+							dashboardId,
+							theme,
+						);
+					this.render();
+				})();
+			},
 			createPage: () => void this.createPage(),
 			importPage: () => this.plugin.transfer.importPage(dashboardId),
 			createSubpage: (pageId) =>
@@ -5245,7 +5421,12 @@ export class CustomDashboardView extends ItemView {
 	private publishRequests(): void {
 		if (!this.store || !this.hub) return;
 		const queries = this.queryRepository();
-		const plan = collectPageRequests(this.activePage, this.registry, queries);
+		const plan = collectPageRequests(
+			this.activePage,
+			this.registry,
+			queries,
+			{ editMode: this.editMode },
+		);
 		this.hub.setRequests(plan.metricRequests);
 		this.hub.setDatasetRequests(plan.datasetRequests);
 	}

@@ -4,7 +4,7 @@ import type {
 	SizeBounds,
 	TargetPickerKind,
 } from "./registry";
-import type { DashboardComponentConfig } from "./types";
+import type { DashboardComponentConfig, DashboardTheme } from "./types";
 
 export type InspectorHost = "auto" | "sidebar" | "inline";
 
@@ -52,6 +52,10 @@ export interface PageInspectorTarget {
 	canSetParent: boolean;
 	/** `parent / page` breadcrumb for subpages; `null` at the top level. */
 	parentPath: string | null;
+	/** Page-level theme override; `undefined` when the page follows the dashboard. */
+	theme?: DashboardTheme;
+	/** Dashboard-level theme the page inherits when it has no own theme. */
+	inheritedTheme?: DashboardTheme;
 }
 
 export interface DashboardPagesInspectorTarget {
@@ -59,6 +63,8 @@ export interface DashboardPagesInspectorTarget {
 	dashboardId: string;
 	dashboardName: string;
 	activePageId: string;
+	/** Dashboard-level theme tokens shared by all pages of this dashboard. */
+	dashboardTheme?: DashboardTheme;
 	pages: Array<{
 		id: string;
 		name: string;
@@ -119,6 +125,7 @@ export interface PageInspectorController extends InspectorControllerBase {
 	duplicatePage(): void;
 	exportPage(): void;
 	setPageLayout(columns: 12 | 24, rowHeight: number, gap: number): void;
+	setPageTheme(theme: DashboardTheme): void;
 	setPageParent(parentId: string | null): void;
 	removePage(): void;
 }
@@ -127,6 +134,7 @@ export interface PagesInspectorController extends InspectorControllerBase {
 	kind: "pages";
 	getTarget(): DashboardPagesInspectorTarget | null;
 	switchPage(pageId: string): void;
+	setDashboardTheme(theme: DashboardTheme): void;
 	createPage(): void;
 	importPage(): void;
 	/** Creates an empty page under `pageId` and switches to it. */

@@ -340,8 +340,7 @@ test('settingsOf appends style settings and hides alignment where unsupported', 
 	}
 });
 
-test('titleHiddenInMode ignores a missing or false hideTitle', () => {
-	assert.equal(titleHiddenInMode(undefined, false, false), false);
+test('titleHiddenInMode ignores a missing or false hideTitle', () => {	assert.equal(titleHiddenInMode(undefined, false, false), false);
 	assert.equal(titleHiddenInMode(undefined, true, true), false);
 	assert.equal(titleHiddenInMode({}, false, false), false);
 	assert.equal(titleHiddenInMode({}, true, true), false);
@@ -361,4 +360,29 @@ test('titleHiddenInMode keeps the title in edit mode for plain cards', () => {
 
 test('titleHiddenInMode hides the title in edit mode for containers', () => {
 	assert.equal(titleHiddenInMode({ hideTitle: true }, true, true), true);
+});
+
+test('DISPLAY_SETTINGS exposes the three hide toggles with false fallback', () => {
+	const byKey = new Map(DISPLAY_SETTINGS.map((setting) => [setting.key, setting]));
+	for (const key of ['hideInView', 'hideInEdit', 'hideOnNarrow']) {
+		const setting = byKey.get(key);
+		assert.ok(setting, `missing display setting ${key}`);
+		assert.equal(setting.kind, 'toggle', key);
+		assert.equal(setting.group, 'display', key);
+		assert.equal(setting.target, 'options', key);
+		assert.equal(setting.fallback, false, key);
+		assert.equal(setting.when, undefined, `${key} applies to every component`);
+		assert.ok(setting.labelKey, `${key} labelKey`);
+		assert.ok(setting.hintKey, `${key} hintKey`);
+	}
+	for (const component of COMPONENTS) {
+		const created = component.createConfig(component.defaultQueryId);
+		for (const key of ['hideInView', 'hideInEdit', 'hideOnNarrow']) {
+			assert.equal(
+				created.options?.[key],
+				undefined,
+				`${component.type} must not write ${key}`,
+			);
+		}
+	}
 });

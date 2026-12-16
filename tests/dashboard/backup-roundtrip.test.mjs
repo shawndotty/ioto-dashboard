@@ -149,3 +149,116 @@ test('backup roundtrip restores queries, saved snapshots and customFilters', asy
 		{ name: 'status', type: 'text', target: 'all' },
 	]);
 });
+
+const { buildDashboardBundle } = await load('../../src/dashboard/bundle.ts');
+
+test('backup and dashboard bundles preserve dashboard and page themes', async () => {
+	const theme = {
+		accentColor: '#112233',
+		backgroundColor: 'var(--background-secondary)',
+		cardBackground: '#445566',
+		cardBorderColor: '#778899',
+		cardBorderWidth: 2,
+		cardRadius: 10,
+		cardPadding: 14,
+	};
+	const pageTheme = {
+		accentColor: '#abcdef',
+		cardRadius: 4,
+	};
+	const storeA = {
+		schemaVersion: 7,
+		dashboards: [
+			{
+				id: 'dashboard:1',
+				name: 'Main',
+				theme,
+				pages: [
+					{
+						id: 'page:1',
+						name: 'Page 1',
+						theme: pageTheme,
+						components: [],
+					},
+				],
+			},
+		],
+		queries: [],
+		activeDashboardId: 'dashboard:1',
+		activePageId: 'page:1',
+	};
+	const settings = {
+		roots: { ...ROOTS },
+		customFilters: [],
+		savedQueries: [],
+	};
+	const targets = [{ schemaVersion: 7, dashboards: [], queries: [] }];
+
+	for (const result of [
+		buildBackupBundle({
+			store: storeA,
+			settings,
+			pluginVersion: '2.9.2',
+			now: 1,
+		}),
+		buildDashboardBundle(
+			{
+				store: storeA,
+				settings,
+				pluginVersion: '2.9.2',
+				now: 1,
+			},
+			'dashboard:1',
+		),
+	]) {
+		const parsed = parseBundle(result.json);
+		assert.equal(parsed.ok, true);
+		const plan = planImport(parsed.envelope, {
+			store: targets[0],
+			settings: { ...settings, roots: { ...ROOTS } },
+		});
+		const repo = new DashboardRepository(makeHost());
+		const applied = await repo.applyImport(plan);
+		const imported = applied.store.dashboards.find(
+			(item) => item.name === 'Main',
+		);
+		assert.ok(imported, 'imported dashboard missing');
+		assert.deepEqual(imported.theme, theme);
+		assert.deepEqual(imported.pages[0].theme, pageTheme);
+	}
+});
+
+test('old bundles without themes import without adding theme fields', async () => {
+	const storeA = {
+		schemaVersion: 7,
+		dashboards: [
+			{
+				id: 'dashboard:1',
+				name: 'Main',
+				pages: [{ id: 'page:1', name: 'Page 1', components: [] }],
+			},
+		],
+		queries: [],
+		activeDashboardId: 'dashboard:1',
+	};
+	const exported = buildBackupBundle({
+		store: storeA,
+		settings: { roots: { ...ROOTS }, customFilters: [], savedQueries: [] },
+		pluginVersion: '2.9.2',
+		now: 1,
+	});
+	const parsed = parseBundle(exported.json);
+	assert.equal(parsed.ok, true);
+	const plan = planImport(parsed.envelope, {
+		store: { schemaVersion: 7, dashboards: [], queries: [] },
+		settings: { roots: { ...ROOTS }, customFilters: [], savedQueries: [] },
+	});
+	const repo = new DashboardRepository(makeHost());
+	const applied = await repo.applyImport(plan);
+	const imported = applied.store.dashboards.find((item) => item.name === 'Main');
+	assert.ok(imported, 'imported dashboard missing');
+	assert.equal(imported.theme, undefined);
+	assert.equal('theme' in imported, false);
+	assert.equal(imported.pages[0].theme, undefined);
+	assert.equal('theme' in imported.pages[0], false);
+});

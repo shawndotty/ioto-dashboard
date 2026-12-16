@@ -201,6 +201,33 @@ export const DISPLAY_SETTINGS: ComponentSetting[] = [
 		// 按钮卡只是触发器，放大后仍然只执行同一动作，第一版直接不给它这一行。
 		when: (config) => config.type !== "button",
 	},
+	{
+		key: "hideInView",
+		kind: "toggle",
+		group: "display",
+		labelKey: "SETTING_HIDE_IN_VIEW",
+		hintKey: "SETTING_HIDE_IN_VIEW_HINT",
+		fallback: false,
+		target: "options",
+	},
+	{
+		key: "hideInEdit",
+		kind: "toggle",
+		group: "display",
+		labelKey: "SETTING_HIDE_IN_EDIT",
+		hintKey: "SETTING_HIDE_IN_EDIT_HINT",
+		fallback: false,
+		target: "options",
+	},
+	{
+		key: "hideOnNarrow",
+		kind: "toggle",
+		group: "display",
+		labelKey: "SETTING_HIDE_ON_NARROW",
+		hintKey: "SETTING_HIDE_ON_NARROW_HINT",
+		fallback: false,
+		target: "options",
+	},
 ];
 
 /** 缺省视为开启：老数据没有 `enableZoom`，演示能力应当默认在。 */

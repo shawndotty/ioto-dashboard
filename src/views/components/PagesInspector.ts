@@ -1,13 +1,17 @@
 import { Menu, Platform, setIcon, setTooltip } from "obsidian";
 import { t } from "../../lang/helpers";
 import type { PagesInspectorState } from "../../dashboard/inspector-service";
+import type { DashboardTheme } from "../../dashboard/types";
 import { dropIndex, type CardRect } from "../../dashboard/layout";
 import { armPointerDrag, bindPointerSession } from "../../ui/pointer-session";
+import { ThemeFields } from "./theme-fields";
 
+type LabelKey = Parameters<typeof t>[0];
 type PageRow = PagesInspectorState["target"]["pages"][number];
 
 export interface PagesInspectorDeps {
 	switchTo(pageId: string): void;
+	setDashboardTheme(theme: DashboardTheme): void;
 	create(): void;
 	importPage(): void;
 	createSubpage(pageId: string): void;
@@ -31,6 +35,9 @@ export class PagesInspector {
 	private signature = "";
 	private state: PagesInspectorState | null = null;
 	private listEl: HTMLElement | null = null;
+	private themeFields: ThemeFields | null = null;
+	/** Session-only collapse state keyed by section title key, never persisted. */
+	private collapsedSections = new Set<string>();
 	// Guards the click that follows a row drag from switching pages.
 	private suppressRowClick = false;
 
@@ -56,9 +63,11 @@ export class PagesInspector {
 			this.root.scrollTop = scrollTop;
 		}
 		this.state = state;
+		this.themeFields?.sync(state.target.dashboardTheme, state.editable);
 	}
 
 	destroy(): void {
+		this.themeFields = null;
 		this.root.remove();
 	}
 
@@ -83,6 +92,7 @@ export class PagesInspector {
 		if (this.signature === "empty") return;
 		this.signature = "empty";
 		this.listEl = null;
+		this.themeFields = null;
 		this.root.empty();
 		this.root.removeClass("is-readonly");
 		this.root.createDiv({
@@ -142,6 +152,13 @@ export class PagesInspector {
 			if (this.state?.editable) this.deps.create();
 		});
 
+		const themeBody = this.createSection(
+			"INSPECTOR_SECTION_DASHBOARD_THEME",
+		);
+		this.themeFields = new ThemeFields(themeBody, {
+			onChange: (theme) => this.deps.setDashboardTheme(theme),
+		});
+
 		const list = this.root.createDiv({ cls: "ioto-pages-list" });
 		this.listEl = list;
 		const groups: Array<{
@@ -182,6 +199,46 @@ export class PagesInspector {
 				);
 			});
 		});
+	}
+
+	private createSection(titleKey: LabelKey): HTMLElement {
+		const section = this.root.createDiv({ cls: "ioto-inspector-section" });
+		const key = String(titleKey);
+		section.dataset.sectionKey = key;
+		const head = section.createDiv({
+			cls: "ioto-inspector-section-head",
+		});
+
+		const toggle = head.createEl("button", {
+			cls: "ioto-inspector-section-toggle",
+			attr: { type: "button", "aria-expanded": "true" },
+		});
+		const chevron = toggle.createSpan({
+			cls: "ioto-inspector-section-chevron",
+		});
+		setIcon(chevron, "chevron-down");
+		toggle.createSpan({
+			cls: "ioto-inspector-section-title",
+			text: t(titleKey),
+		});
+
+		const body = section.createDiv({ cls: "ioto-inspector-section-body" });
+		if (this.collapsedSections.has(key)) this.setSectionCollapsed(section, true);
+		toggle.onClickEvent(() => {
+			this.setSectionCollapsed(section, !section.hasClass("is-collapsed"));
+		});
+		return body;
+	}
+
+	private setSectionCollapsed(section: HTMLElement, collapsed: boolean): void {
+		const key = section.dataset.sectionKey;
+		if (!key) return;
+		section.toggleClass("is-collapsed", collapsed);
+		section
+			.querySelector<HTMLElement>(".ioto-inspector-section-toggle")
+			?.setAttr("aria-expanded", String(!collapsed));
+		if (collapsed) this.collapsedSections.add(key);
+		else this.collapsedSections.delete(key);
 	}
 
 	private createRow(

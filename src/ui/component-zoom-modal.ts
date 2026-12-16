@@ -1,6 +1,7 @@
 import { App, Component, Modal, type HoverPopover } from "obsidian";
 import { t } from "../lang/helpers";
-import type { DashboardComponentConfig } from "../dashboard/types";
+import type { DashboardComponentConfig, DashboardTheme } from "../dashboard/types";
+import { themeClassNames, themeCssVars } from "../dashboard/theme";
 import { applyModalShell } from "./modal-shell";
 
 export interface ComponentZoomItem {
@@ -16,6 +17,8 @@ export interface ComponentZoomOptions {
 	renderItem(host: HTMLElement, config: DashboardComponentConfig): void;
 	/** 卡片内 hover 预览的宿主（视图实例）；关闭时清理其残留预览。 */
 	hoverParent?: Component & { hoverPopover?: HoverPopover | null };
+	/** Resolved theme tokens (dashboard + page) to mirror on the zoom stage. */
+	theme?: DashboardTheme;
 }
 
 const NAV_STEP: Record<string, -1 | 1> = {
@@ -78,6 +81,14 @@ export class ComponentZoomModal extends Modal {
 			cls: "ioto-custom-dashboard-view ioto-dashboard-zoom__stage",
 		});
 		this.stageEl.setAttr("tabindex", "-1");
+		for (const name of themeClassNames(this.options.theme)) {
+			this.stageEl.addClass(name);
+		}
+		for (const [name, value] of Object.entries(
+			themeCssVars(this.options.theme),
+		)) {
+			this.stageEl.style.setProperty(name, value);
+		}
 
 		this.lifecycle.registerDomEvent(this.modalEl, "keydown", (event) =>
 			this.handleKey(event),

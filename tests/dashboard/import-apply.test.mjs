@@ -284,3 +284,156 @@ test('applyImport append fills a default page for a dashboard with no pages', as
 	assert.equal(added.pages[0].name, '页面 1');
 	assert.ok(result.store.dashboards.every((item) => item.pages.length > 0));
 });
+
+const { buildBackupBundle, parseBundle, planImport } = await load(
+	'../../src/dashboard/bundle.ts',
+);
+
+const ROOTS = {
+	inputFolder: '1-输入',
+	outputFolder: '2-输出',
+	taskFolder: '3-任务',
+	outcomeFolder: '4-成果',
+};
+
+test('applyImport keeps themes on dashboard, page and backup imports', async () => {
+	const dashboardTheme = { accentColor: '#112233', cardRadius: 12 };
+	const pageTheme = { backgroundColor: '#445566', cardPadding: 8 };
+	const repo = new DashboardRepository(
+		makeHost({ [DASHBOARD_STORE_KEY]: storeData() }),
+	);
+
+	const dashboardImport = await repo.applyImport({
+		...plan(),
+		kind: 'ioto-dashboard',
+		pages: [],
+		dashboards: [
+			{
+				id: 'dashboard:imported',
+				name: 'Imported',
+				theme: dashboardTheme,
+				pages: [
+					{
+						id: 'page:imported',
+						name: 'Imported page',
+						theme: pageTheme,
+						components: [],
+					},
+				],
+			},
+		],
+	});
+	const importedDashboard = dashboardImport.store.dashboards.find(
+		(item) => item.id === 'dashboard:imported',
+	);
+	assert.deepEqual(importedDashboard.theme, dashboardTheme);
+	assert.deepEqual(importedDashboard.pages[0].theme, pageTheme);
+
+	const pageImport = await repo.applyImport({
+		...plan(),
+		kind: 'ioto-dashboard-page',
+		pages: [
+			{
+				id: 'page:theme-only',
+				name: 'Theme page',
+				theme: pageTheme,
+				components: [],
+			},
+		],
+		createdPageIds: ['page:theme-only'],
+	});
+	const target = pageImport.store.dashboards.find(
+		(item) => item.id === 'dashboard:1',
+	);
+	const importedPage = target.pages.find((item) => item.id === 'page:theme-only');
+	assert.deepEqual(importedPage.theme, pageTheme);
+
+	const backupPlan = {
+		...plan(),
+		kind: 'ioto-dashboard-backup',
+		mode: 'replace',
+		pages: [],
+		targetDashboardId: undefined,
+		dashboards: [
+			{
+				id: 'dashboard:backup',
+				name: 'Backup',
+				theme: dashboardTheme,
+				pages: [
+					{
+						id: 'page:backup',
+						name: 'Backup page',
+						theme: pageTheme,
+						components: [],
+					},
+				],
+			},
+		],
+	};
+	const backupImport = await repo.applyImport(backupPlan);
+	assert.deepEqual(backupImport.store.dashboards[0].theme, dashboardTheme);
+	assert.deepEqual(backupImport.store.dashboards[0].pages[0].theme, pageTheme);
+});
+
+test('backup import normalizes invalid and out-of-range theme values', async () => {
+	const exported = buildBackupBundle({
+		store: {
+			schemaVersion: 7,
+			dashboards: [
+				{
+					id: 'dashboard:1',
+					name: 'Dirty',
+					theme: {
+						accentColor: 'red',
+						backgroundColor: '#abc',
+						cardRadius: 99,
+						cardPadding: -4,
+						bogus: '#ffffff',
+					},
+					pages: [
+						{
+							id: 'page:1',
+							name: 'Dirty page',
+							theme: {
+								cardBorderColor: 'var(--text-accent)',
+								cardBorderWidth: 8.4,
+								cardBackground: 'rgb(1,2,3)',
+							},
+							components: [],
+						},
+					],
+				},
+			],
+			queries: [],
+			activeDashboardId: 'dashboard:1',
+		},
+		settings: {
+			roots: { ...ROOTS },
+			customFilters: [],
+			savedQueries: [],
+		},
+		pluginVersion: '2.9.2',
+		now: 1,
+	});
+	const parsed = parseBundle(exported.json);
+	assert.equal(parsed.ok, true);
+	const backupPlan = planImport(parsed.envelope, {
+		store: { schemaVersion: 7, dashboards: [], queries: [] },
+		settings: {
+			roots: { ...ROOTS },
+			customFilters: [],
+			savedQueries: [],
+		},
+	});
+	const repo = new DashboardRepository(makeHost());
+	const applied = await repo.applyImport(backupPlan);
+	assert.deepEqual(applied.store.dashboards[0].theme, {
+		backgroundColor: '#abc',
+		cardRadius: 24,
+		cardPadding: 0,
+	});
+	assert.deepEqual(applied.store.dashboards[0].pages[0].theme, {
+		cardBorderColor: 'var(--text-accent)',
+		cardBorderWidth: 4,
+	});
+});

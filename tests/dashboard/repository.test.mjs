@@ -2387,3 +2387,156 @@ test('deleteQueries with empty or unknown ids neither writes nor notifies', asyn
 	assert.equal(host.writes, writesBefore);
 	assert.equal(notified, 0);
 });
+
+test('updateDashboardTheme normalizes, skips no-ops and clears when empty', async () => {
+	const host = makeHost();
+	const repository = new DashboardRepository(host);
+	await repository.load();
+
+	let store = await repository.updateDashboardTheme(DEFAULT_DASHBOARD_ID, {
+		accentColor: '#112233',
+		cardRadius: 99,
+		unknown: '#fff',
+	});
+	assert.deepEqual(store.dashboards[0].theme, {
+		accentColor: '#112233',
+		cardRadius: 24,
+	});
+
+	const writesBefore = host.writes;
+	store = await repository.updateDashboardTheme(DEFAULT_DASHBOARD_ID, {
+		accentColor: '#112233',
+		cardRadius: 24,
+	});
+	assert.equal(host.writes, writesBefore);
+
+	store = await repository.updateDashboardTheme(DEFAULT_DASHBOARD_ID, {
+		accentColor: 'not-a-color',
+	});
+	assert.equal(store.dashboards[0].theme, undefined);
+	assert.equal('theme' in store.dashboards[0], false);
+});
+
+test('updatePageTheme writes page overrides and clears them', async () => {
+	const host = makeHost();
+	const repository = new DashboardRepository(host);
+	await repository.load();
+
+	let store = await repository.updatePageTheme(DEFAULT_PAGE_ID, {
+		backgroundColor: '#445566',
+		cardPadding: 32.4,
+		bogus: true,
+	});
+	assert.deepEqual(store.dashboards[0].pages[0].theme, {
+		backgroundColor: '#445566',
+		cardPadding: 32,
+	});
+
+	store = await repository.updatePageTheme(DEFAULT_PAGE_ID, {
+		backgroundColor: '#445566',
+	});
+	assert.deepEqual(store.dashboards[0].pages[0].theme, {
+		backgroundColor: '#445566',
+	});
+
+	store = await repository.updatePageTheme(DEFAULT_PAGE_ID, undefined);
+	assert.equal('theme' in store.dashboards[0].pages[0], false);
+});
+
+test('addDashboard and duplicateDashboard normalize and deep-copy theme', async () => {
+	const host = makeHost();
+	const repository = new DashboardRepository(host);
+	await repository.load();
+
+	let store = await repository.addDashboard({
+		id: 'dashboard:themed',
+		name: 'Themed',
+		theme: { accentColor: '#abc', cardRadius: 99 },
+		pages: [
+			page({
+				id: 'page:themed',
+				theme: { cardBackground: '#445566', cardPadding: 4 },
+			}),
+		],
+	});
+	const source = store.dashboards.find((item) => item.id === 'dashboard:themed');
+	assert.deepEqual(source.theme, { accentColor: '#abc', cardRadius: 24 });
+	assert.deepEqual(source.pages[0].theme, {
+		cardBackground: '#445566',
+		cardPadding: 4,
+	});
+
+	store = await repository.duplicateDashboard('dashboard:themed', 'Copy');
+	const copy = store.dashboards.find((item) => item.name === 'Copy');
+	assert.deepEqual(copy.theme, { accentColor: '#abc', cardRadius: 24 });
+	assert.notEqual(copy.theme, source.theme);
+	assert.deepEqual(copy.pages[0].theme, source.pages[0].theme);
+	assert.notEqual(copy.pages[0].theme, source.pages[0].theme);
+});
+
+test('duplicatePage and updatePageLayout preserve page theme', async () => {
+	const host = makeHost();
+	const repository = new DashboardRepository(host);
+	await repository.load();
+	await repository.updatePageTheme(DEFAULT_PAGE_ID, {
+		accentColor: '#abcdef',
+		cardRadius: 6,
+	});
+
+	const duplicated = await repository.duplicatePage(DEFAULT_PAGE_ID, 'Copy');
+	const copy = duplicated.store.dashboards[0].pages.find(
+		(item) => item.id === duplicated.pageId,
+	);
+	assert.deepEqual(copy.theme, { accentColor: '#abcdef', cardRadius: 6 });
+
+	const resized = await repository.updatePageLayout(
+		DEFAULT_PAGE_ID,
+		24,
+		80,
+		16,
+	);
+	assert.deepEqual(resized.dashboards[0].pages[0].theme, {
+		accentColor: '#abcdef',
+		cardRadius: 6,
+	});
+});
+
+test('toPage whitelists theme values and omits invalid ones', async () => {
+	const { toPage } = await load('../../src/dashboard/schema.ts');
+	const valid = toPage({
+		id: 'page:1',
+		name: 'Page',
+		components: [],
+		theme: {
+			accentColor: '#abc',
+			cardRadius: 99,
+			cardPadding: '12',
+			bad: '#fff',
+		},
+	});
+	assert.deepEqual(valid.theme, { accentColor: '#abc', cardRadius: 24 });
+	const invalid = toPage({
+		id: 'page:2',
+		name: 'Page',
+		components: [],
+		theme: { accentColor: 'red', cardRadius: Number.NaN },
+	});
+	assert.equal(invalid.theme, undefined);
+	assert.equal('theme' in invalid, false);
+});
+
+test('legacy stores load without theme fields', async () => {
+	const host = v4({}, [
+		dashboard({
+			id: DEFAULT_DASHBOARD_ID,
+			lastPageId: DEFAULT_PAGE_ID,
+			pages: [page({ id: DEFAULT_PAGE_ID })],
+		}),
+	]);
+	const repository = new DashboardRepository(host);
+	const { store } = await repository.load();
+	assert.equal(store.dashboards[0].theme, undefined);
+	assert.equal('theme' in store.dashboards[0], false);
+	assert.equal(store.dashboards[0].pages[0].theme, undefined);
+	assert.equal('theme' in store.dashboards[0].pages[0], false);
+});

@@ -37,6 +37,16 @@ export const PAGE_GAP_MIN = 0;
 export const PAGE_GAP_MAX = 32;
 export const PAGE_GAP_DEFAULT = 12;
 
+export interface DashboardTheme {
+	accentColor?: string;
+	backgroundColor?: string;
+	cardBackground?: string;
+	cardBorderColor?: string;
+	cardBorderWidth?: number;
+	cardRadius?: number;
+	cardPadding?: number;
+}
+
 export interface DashboardPage {
 	id: string;
 	name: string;
@@ -48,6 +58,8 @@ export interface DashboardPage {
 	rowHeight?: number;
 	/** Page-level grid gap in px; defaults to 12 when omitted. */
 	gap?: number;
+	/** Page-level theme overrides; omitted keys inherit the dashboard theme. */
+	theme?: DashboardTheme;
 	components: DashboardComponentConfig[];
 }
 
@@ -57,6 +69,8 @@ export interface DashboardWorkspace {
 	pages: DashboardPage[];
 	/** The page this dashboard was last left on. */
 	lastPageId?: string;
+	/** Dashboard-wide theme tokens; omitted leaves the Obsidian theme untouched. */
+	theme?: DashboardTheme;
 }
 
 export interface DashboardStoreData {

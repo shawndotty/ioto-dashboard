@@ -87,6 +87,7 @@ export class CustomInspectorView extends ItemView {
 				duplicate: () => page()?.duplicatePage(),
 				setLayout: (columns, rowHeight, gap) =>
 					page()?.setPageLayout(columns, rowHeight, gap),
+				setTheme: (theme) => page()?.setPageTheme(theme),
 				setParent: (parentId) => page()?.setPageParent(parentId),
 				exportPage: () => page()?.exportPage(),
 				remove: () => page()?.removePage(),
@@ -104,6 +105,7 @@ export class CustomInspectorView extends ItemView {
 				exportPage: (id) => pages()?.exportPage(id),
 				remove: (id) => pages()?.removePage(id),
 				move: (id, target, mode) => pages()?.movePage(id, target, mode),
+				setDashboardTheme: (theme) => pages()?.setDashboardTheme(theme),
 			},
 		};
 	}

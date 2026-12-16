@@ -79,6 +79,9 @@ test('setting fallbacks match the values createConfig writes', () => {
 		'commandContext',
 		'commandNotePath',
 		'restoreOnFailure',
+		'hideInView',
+		'hideInEdit',
+		'hideOnNarrow',
 	]);
 	for (const component of COMPONENTS) {
 		const created = component.createConfig(component.defaultQueryId);
