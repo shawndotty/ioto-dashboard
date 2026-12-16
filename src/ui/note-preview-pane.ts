@@ -6,6 +6,16 @@ import {
 	TFile,
 	setIcon,
 } from "obsidian";
+import {
+	collectPreviewSearchHits,
+	applyPreviewSearchHighlight,
+	hasPreviewSearchQuery,
+	PREVIEW_SEARCH_HIT_CLASS,
+	resolvePreviewHitLine,
+	stepPreviewHitIndex,
+	type PreviewMatchOptions,
+	type PreviewSearchQuery,
+} from "./preview-search";
 import { t } from "../lang/helpers";
 import {
 	clickActionFor,
@@ -82,6 +92,10 @@ export class NotePreviewPane {
 	private readonly titleEl: HTMLElement;
 	private readonly pathEl: HTMLElement;
 	private readonly noticeEl: HTMLElement;
+	private readonly hitBarEl: HTMLElement;
+	private readonly hitPrevEl: HTMLButtonElement;
+	private readonly hitNextEl: HTMLButtonElement;
+	private readonly hitCountEl: HTMLElement;
 	private readonly openEl: HTMLButtonElement;
 	private readonly bodyEl: HTMLElement;
 	private surfaceEl: HTMLElement | null = null;
@@ -91,6 +105,11 @@ export class NotePreviewPane {
 	private highlightClass: string | null = null;
 	private highlightTimer: number | null = null;
 	private readonly clickDelegate: (event: MouseEvent) => void;
+	private searchQuery: PreviewSearchQuery = "";
+	private readonly matchOptions: PreviewMatchOptions = {};
+	private hitEls: HTMLElement[] = [];
+	private hitIndex = -1;
+	private activeHitEl: HTMLElement | null = null;
 
 	constructor(private readonly options: NotePreviewPaneOptions) {
 		this.rootEl = options.containerEl.createDiv({
@@ -127,9 +146,35 @@ export class NotePreviewPane {
 		});
 		this.noticeEl.toggle(false);
 
+		this.hitBarEl = this.rootEl.createDiv({
+			cls: "ioto-note-preview-hits is-hidden",
+		});
+		this.hitPrevEl = this.hitBarEl.createEl("button", {
+			cls: "clickable-icon",
+			attr: { type: "button" },
+		});
+		setIcon(this.hitPrevEl, "chevron-up");
+		this.hitPrevEl.addEventListener("click", () => this.stepHit(-1));
+		this.hitNextEl = this.hitBarEl.createEl("button", {
+			cls: "clickable-icon",
+			attr: { type: "button" },
+		});
+		setIcon(this.hitNextEl, "chevron-down");
+		this.hitNextEl.addEventListener("click", () => this.stepHit(1));
+		this.hitCountEl = this.hitBarEl.createSpan({
+			cls: "ioto-note-preview-hit-count",
+		});
+		const prevLabel = t("NOTE_PREVIEW_MATCH_PREV");
+		this.hitPrevEl.setAttribute("aria-label", prevLabel);
+		this.hitPrevEl.setAttribute("title", prevLabel);
+		const nextLabel = t("NOTE_PREVIEW_MATCH_NEXT");
+		this.hitNextEl.setAttribute("aria-label", nextLabel);
+		this.hitNextEl.setAttribute("title", nextLabel);
+
 		this.bodyEl = this.rootEl.createDiv({
 			cls: "ioto-note-preview-body",
 		});
+		this.syncHitBar();
 
 		this.clickDelegate = (event: MouseEvent) => {
 			this.handleLinkClick(event);
@@ -191,6 +236,7 @@ export class NotePreviewPane {
 		this.bodyEl.empty();
 		this.bodyEl.scrollTop = 0;
 		this.resetBodyClasses();
+		this.resetSearchHits();
 		this.setNotice(null);
 		this.titleEl.setText("");
 		this.pathEl.setText("");
@@ -211,6 +257,55 @@ export class NotePreviewPane {
 
 	isActive(): boolean {
 		return this.stack.length > 0;
+	}
+
+	setSearchQuery(query: PreviewSearchQuery): void {
+		this.searchQuery = query;
+		if (this.hasMarkdownSurface()) {
+			this.refreshSearchHits({ resetIndex: true, locate: true });
+		} else {
+			this.resetSearchHits();
+		}
+	}
+
+	stepHit(delta: -1 | 1): void {
+		const next = stepPreviewHitIndex(
+			this.hitIndex,
+			this.hitEls.length,
+			delta,
+		);
+		if (next < 0 || next === this.hitIndex) return;
+		this.hitIndex = next;
+		this.syncActiveHit();
+		this.syncHitBar();
+		const hit = this.hitEls[next];
+		if (hit) this.scrollHitIntoView(hit);
+	}
+
+	hitState(): { index: number; total: number } {
+		return { index: this.hitIndex, total: this.hitEls.length };
+	}
+
+	resolveCurrentHitLine(): number | null {
+		const target = this.currentTarget();
+		if (
+			!target ||
+			!isMarkdownPath(target.path) ||
+			this.bodyEl.hasClass("is-embed-preview") ||
+			this.hitIndex < 0 ||
+			this.hitEls.length === 0 ||
+			this.renderedPath !== target.path ||
+			this.renderedRaw === null ||
+			!hasPreviewSearchQuery(this.searchQuery)
+		) {
+			return null;
+		}
+		return resolvePreviewHitLine({
+			raw: this.renderedRaw,
+			query: this.searchQuery,
+			options: this.matchOptions,
+			hitIndex: this.hitIndex,
+		});
 	}
 
 	prefetchMarkdown(paths: readonly string[]): void {
@@ -260,6 +355,7 @@ export class NotePreviewPane {
 		this.disposeComponent();
 		this.clearHighlight();
 		this.resetRenderedState();
+		this.resetSearchHits();
 		this.bodyCache.clear();
 		this.prefetchInFlight.clear();
 		this.updateBackButton();
@@ -326,6 +422,7 @@ export class NotePreviewPane {
 		this.bodyEl.empty();
 		this.bodyEl.scrollTop = 0;
 		this.resetBodyClasses();
+		this.resetSearchHits();
 
 		const file = this.options.app.vault.getAbstractFileByPath(target.path);
 		this.openEl.setText(
@@ -363,6 +460,7 @@ export class NotePreviewPane {
 			cls: "ioto-note-preview-loading",
 			text: t("NOTE_PREVIEW_LOADING"),
 		});
+		this.resetSearchHits();
 		void this.options.app.vault
 			.cachedRead(file)
 			.then((raw) => {
@@ -377,6 +475,7 @@ export class NotePreviewPane {
 					cls: "ioto-note-preview-empty",
 					text: t("NOTE_PREVIEW_MISSING"),
 				});
+				this.resetSearchHits();
 			});
 	}
 
@@ -417,6 +516,7 @@ export class NotePreviewPane {
 					error,
 				);
 			});
+		this.refreshSearchHits({ resetIndex: true, locate: false });
 	}
 
 	private renderEmbed(file: TFile, component: Component): void {
@@ -481,6 +581,13 @@ export class NotePreviewPane {
 			const hit = this.findAnchor(surface, subpath);
 			if (hit) this.flashHit(hit, "ioto-note-preview-anchor-hit", "start");
 			return;
+		}
+		if (this.hitIndex >= 0) {
+			const hit = this.hitEls[this.hitIndex];
+			if (hit) {
+				this.scrollHitIntoView(hit);
+				return;
+			}
 		}
 		if (
 			target.kind === "task" &&
@@ -596,6 +703,120 @@ export class NotePreviewPane {
 			this.highlightEl = null;
 			this.highlightClass = null;
 		}
+	}
+
+	private hasMarkdownSurface(): boolean {
+		const target = this.currentTarget();
+		return (
+			target !== null &&
+			isMarkdownPath(target.path) &&
+			this.surfaceEl !== null &&
+			this.surfaceEl.isConnected &&
+			!this.bodyEl.hasClass("is-embed-preview")
+		);
+	}
+
+	private hasPreviewContent(): boolean {
+		if (this.surfaceEl !== null) return true;
+		return (
+			this.bodyEl.querySelector(".ioto-note-preview-loading") !== null
+		);
+	}
+
+	private refreshSearchHits(options: {
+		resetIndex: boolean;
+		locate: boolean;
+	}): void {
+		const surface = this.surfaceEl;
+		const target = this.currentTarget();
+		if (
+			!surface ||
+			!target ||
+			!isMarkdownPath(target.path) ||
+			this.bodyEl.hasClass("is-embed-preview")
+		) {
+			this.resetSearchHits();
+			return;
+		}
+		applyPreviewSearchHighlight(
+			surface,
+			this.searchQuery,
+			PREVIEW_SEARCH_HIT_CLASS,
+			this.matchOptions,
+		);
+		this.activeHitEl?.removeClass("is-current");
+		this.activeHitEl = null;
+		this.hitEls = collectPreviewSearchHits(
+			surface,
+			PREVIEW_SEARCH_HIT_CLASS,
+		);
+		if (options.resetIndex) {
+			this.hitIndex = this.hitEls.length > 0 ? 0 : -1;
+		}
+		if (this.hitIndex >= this.hitEls.length) {
+			this.hitIndex = this.hitEls.length > 0 ? this.hitEls.length - 1 : -1;
+		}
+		this.syncActiveHit();
+		this.syncHitBar();
+		if (options.locate && this.hitIndex >= 0) {
+			const hit = this.hitEls[this.hitIndex];
+			if (hit) this.scrollHitIntoView(hit);
+		}
+	}
+
+	private resetSearchHits(): void {
+		this.activeHitEl?.removeClass("is-current");
+		this.activeHitEl = null;
+		this.hitEls = [];
+		this.hitIndex = -1;
+		this.syncHitBar();
+	}
+
+	private syncActiveHit(): void {
+		this.activeHitEl?.removeClass("is-current");
+		const next =
+			this.hitIndex >= 0 ? (this.hitEls[this.hitIndex] ?? null) : null;
+		next?.addClass("is-current");
+		this.activeHitEl = next;
+	}
+
+	private syncHitBar(): void {
+		const target = this.currentTarget();
+		const visible =
+			target !== null &&
+			isMarkdownPath(target.path) &&
+			!this.bodyEl.hasClass("is-embed-preview") &&
+			hasPreviewSearchQuery(this.searchQuery) &&
+			this.hasPreviewContent();
+		this.hitBarEl.toggleClass("is-hidden", !visible);
+		const total = this.hitEls.length;
+		const position = this.hitIndex >= 0 ? this.hitIndex + 1 : 0;
+		const args = [String(position), String(total)];
+		this.hitCountEl.setText(t("NOTE_PREVIEW_MATCH_COUNT", args));
+		this.hitCountEl.setAttribute(
+			"aria-label",
+			t("NOTE_PREVIEW_MATCH_COUNT_LABEL", args),
+		);
+		const disabled = total === 0;
+		this.hitPrevEl.disabled = disabled;
+		this.hitNextEl.disabled = disabled;
+	}
+
+	private scrollHitIntoView(hit: HTMLElement): void {
+		const bodyRect = this.bodyEl.getBoundingClientRect();
+		const hitRect = hit.getBoundingClientRect();
+		const delta =
+			hitRect.top -
+			bodyRect.top -
+			(this.bodyEl.clientHeight - hitRect.height) / 2;
+		const max = Math.max(
+			0,
+			this.bodyEl.scrollHeight - this.bodyEl.clientHeight,
+		);
+		this.bodyEl.scrollTop = Math.max(
+			0,
+			Math.min(max, this.bodyEl.scrollTop + delta),
+		);
 	}
 
 	private handleLinkClick(event: MouseEvent): void {

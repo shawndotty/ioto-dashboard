@@ -93,6 +93,44 @@ test('an empty path only matches through the label', () => {
 	assert.equal(matchBucketRef(ref({ path: '' }), '1-输入'), false);
 });
 
+test('body content matches when the query is only in the note body', () => {
+	assert.equal(
+		matchBucketRef(ref(), '坤六断', '正文里提到了坤六断这个口诀'),
+		true,
+	);
+});
+
+test('omitting the body or passing an empty body keeps the old false result', () => {
+	assert.equal(matchBucketRef(ref(), '坤六断'), false);
+	assert.equal(matchBucketRef(ref(), '坤六断', ''), false);
+});
+
+test('an empty or whitespace-only query matches regardless of body', () => {
+	assert.equal(matchBucketRef(ref(), '', '任意正文'), true);
+	assert.equal(matchBucketRef(ref(), '   ', '任意正文'), true);
+});
+
+test('frontmatter hits are ignored while body hits after stripping count', () => {
+	const frontmatterOnly = '---\ntitle: 坤六断\n---\n正文没有那个词';
+	assert.equal(matchBucketRef(ref(), '坤六断', frontmatterOnly), false);
+	const bodyHit = '---\ntitle: other\n---\n正文有坤六断';
+	assert.equal(matchBucketRef(ref(), '坤六断', bodyHit), true);
+});
+
+test('body matching is case-insensitive and treats regex metacharacters literally', () => {
+	assert.equal(matchBucketRef(ref(), 'beta', 'Alpha BETA gamma'), true);
+	assert.equal(matchBucketRef(ref(), 'a.b', 'xxa.bxx'), true);
+	assert.equal(matchBucketRef(ref(), 'a.b', 'xxaxbxx'), false);
+	assert.equal(matchBucketRef(ref(), 'c++', 'learning c++ today'), true);
+});
+
+test('an empty path can still match through the body', () => {
+	assert.equal(
+		matchBucketRef(ref({ path: '' }), '坤六断', '正文有坤六断'),
+		true,
+	);
+});
+
 test('splitHighlight keeps original casing and marks hits', () => {
 	assert.deepEqual(splitHighlight('Write the Report', 'report'), [
 		{ text: 'Write the ', hit: false },

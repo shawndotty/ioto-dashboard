@@ -1,4 +1,6 @@
 import type { TimelineSourceRef } from "../dashboard/dataset/timeline";
+import { findPreviewMatchRanges } from "./preview-search";
+import { stripFrontmatter } from "./preview-target";
 
 export interface HighlightSegment {
 	text: string;
@@ -45,13 +47,24 @@ export function normalizeQuery(raw: string): string {
 	return raw.trim().toLowerCase();
 }
 
-export function matchBucketRef(ref: TimelineSourceRef, query: string): boolean {
+export function matchBucketRef(
+	ref: TimelineSourceRef,
+	query: string,
+	body?: string,
+): boolean {
 	const needle = normalizeQuery(query);
 	if (!needle) return true;
 	if (ref.label.toLowerCase().includes(needle)) return true;
-	if (!ref.path) return false;
-	if (basename(ref.path).toLowerCase().includes(needle)) return true;
-	return ref.path.toLowerCase().includes(needle);
+	if (ref.path) {
+		if (basename(ref.path).toLowerCase().includes(needle)) return true;
+		if (ref.path.toLowerCase().includes(needle)) return true;
+	}
+	if (body === undefined) return false;
+	const stripped = stripFrontmatter(body);
+	return (
+		stripped.length > 0 &&
+		findPreviewMatchRanges(stripped, query).length > 0
+	);
 }
 
 export function splitHighlight(

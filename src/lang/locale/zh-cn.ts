@@ -771,6 +771,7 @@ export default {
 	CHART_BUCKET_SEARCH_PLACEHOLDER: "搜索任务、笔记或文件…",
 	CHART_BUCKET_SEARCH_CLEAR: "清空搜索",
 	CHART_BUCKET_NO_MATCH: "没有匹配 “{0}” 的条目",
+	CHART_BUCKET_SEARCH_LOADING: "正在搜索笔记正文…",
 	CHART_BUCKET_COUNT: "显示 {0} / {1}",
 	CHART_BUCKET_CANCELLED_HINT:
 		"「未完成」不含已取消（`[-]`）的任务；取消表示这件事不再需要处理。",
@@ -1188,6 +1189,10 @@ export default {
 	NOTE_PREVIEW_OPEN_FILE: "打开文件",
 	NOTE_PREVIEW_LOADING: "正在加载…",
 	NOTE_PREVIEW_MISSING: "笔记不存在或已删除",
+	NOTE_PREVIEW_MATCH_PREV: "上一个匹配",
+	NOTE_PREVIEW_MATCH_NEXT: "下一个匹配",
+	NOTE_PREVIEW_MATCH_COUNT: "{0}/{1}",
+	NOTE_PREVIEW_MATCH_COUNT_LABEL: "第 {0} 处，共 {1} 处匹配",
 	SETTING_STYLE_COLOR_PLACEHOLDER: "#rrggbb 或 var(--name)",
 	SETTING_STYLE_COLOR_PRESET: "主题色预设",
 	SETTING_STYLE_COLOR_PRESET_PLACEHOLDER: "选择主题颜色",

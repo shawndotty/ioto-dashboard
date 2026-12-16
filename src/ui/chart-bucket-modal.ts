@@ -1,4 +1,4 @@
-import { App, Modal, setIcon } from "obsidian";
+import { App, Modal, setIcon, TFile } from "obsidian";
 import { t } from "../lang/helpers";
 import type { ChartBucketPayload } from "../dashboard/registry";
 import type { TimelineSourceRef } from "../dashboard/dataset/timeline";
@@ -24,6 +24,7 @@ import {
 	bucketOpenArgs,
 	bucketRefToTarget,
 	clickActionFor,
+	isMarkdownPath,
 	samePreviewTarget,
 	type PreviewTarget,
 } from "./preview-target";
@@ -46,6 +47,9 @@ const NON_TASK_ICONS: Record<Exclude<TimelineSourceRef["kind"], "task">, string>
 		note: "file-text",
 		file: "file",
 	};
+
+const BODY_READ_CONCURRENCY = 8;
+const BODY_REFRESH_DELAY_MS = 30;
 
 function statusLabelKey(
 	marker: string | undefined,
@@ -79,6 +83,10 @@ export class ChartBucketModal extends Modal {
 	private lastPreviewTarget: PreviewTarget | null = null;
 	private lastFocusedRow: HTMLElement | null = null;
 	private matchedRefs: TimelineSourceRef[] = [];
+	private readonly bodies = new Map<string, string>();
+	private readonly bodyLoading = new Set<string>();
+	private bodyToken = 0;
+	private bodyRefreshTimer: number | null = null;
 
 	constructor(
 		app: App,
@@ -117,6 +125,7 @@ export class ChartBucketModal extends Modal {
 	}
 	onClose(): void {
 		this.destroyPane();
+		this.resetBodyState();
 		this.rowTargets.clear();
 		this.navigableRows = [];
 		this.lastPreviewTarget = null;
@@ -152,6 +161,80 @@ export class ChartBucketModal extends Modal {
 	private destroyPane(): void {
 		this.pane?.destroy();
 		this.pane = null;
+	}
+
+	private resetBodyState(): void {
+		this.bodyToken += 1;
+		this.bodies.clear();
+		this.bodyLoading.clear();
+		if (this.bodyRefreshTimer !== null) {
+			window.clearTimeout(this.bodyRefreshTimer);
+			this.bodyRefreshTimer = null;
+		}
+	}
+
+	private ensureBodiesLoaded(): void {
+		const queue: string[] = [];
+		for (const ref of this.options.payload.refs) {
+			const path = ref.path;
+			if (!path || !isMarkdownPath(path)) continue;
+			if (this.bodies.has(path) || this.bodyLoading.has(path)) continue;
+			this.bodyLoading.add(path);
+			queue.push(path);
+		}
+		if (queue.length === 0) return;
+		const token = this.bodyToken;
+		const settle = (path: string, raw: string): void => {
+			if (token !== this.bodyToken) return;
+			this.bodies.set(path, raw);
+			this.bodyLoading.delete(path);
+			this.scheduleBodyRefresh();
+		};
+		let cursor = 0;
+		const worker = (): void => {
+			const next = queue[cursor];
+			cursor += 1;
+			if (next === undefined) return;
+			const file = this.app.vault.getAbstractFileByPath(next);
+			if (!(file instanceof TFile)) {
+				settle(next, "");
+				worker();
+				return;
+			}
+			void this.app.vault
+				.cachedRead(file)
+				.then((raw) => {
+					settle(next, raw);
+				})
+				.catch(() => {
+					settle(next, "");
+				})
+				.finally(() => {
+					worker();
+				});
+		};
+		const workers = Math.min(BODY_READ_CONCURRENCY, queue.length);
+		for (let index = 0; index < workers; index += 1) worker();
+	}
+
+	private scheduleBodyRefresh(): void {
+		if (!this.listEl) return;
+		if (!normalizeQuery(this.query)) return;
+		if (this.bodyRefreshTimer !== null) return;
+		this.bodyRefreshTimer = window.setTimeout(() => {
+			this.bodyRefreshTimer = null;
+			if (!this.listEl) return;
+			this.renderList();
+		}, BODY_REFRESH_DELAY_MS);
+	}
+
+	private hasPendingBaseBody(base: readonly TimelineSourceRef[]): boolean {
+		return base.some(
+			(ref) =>
+				ref.path.length > 0 &&
+				isMarkdownPath(ref.path) &&
+				this.bodyLoading.has(ref.path),
+		);
 	}
 
 	private syncActiveRows(): void {
@@ -306,7 +389,13 @@ export class ChartBucketModal extends Modal {
 		const present = this.matchedRefs.some((ref) =>
 			samePreviewTarget(current, bucketRefToTarget(ref)),
 		);
-		pane.setNotice(present ? null : t("NOTE_PREVIEW_FILTERED_OUT"));
+		const pendingBody =
+			normalizeQuery(this.query).length > 0 &&
+			isMarkdownPath(current.path) &&
+			this.bodyLoading.has(current.path);
+		pane.setNotice(
+			present || pendingBody ? null : t("NOTE_PREVIEW_FILTERED_OUT"),
+		);
 	}
 
 	private filterByMarker(): TimelineSourceRef[] {
@@ -324,6 +413,7 @@ export class ChartBucketModal extends Modal {
 	private render(): void {
 		const content = this.contentEl;
 		this.destroyPane();
+		this.resetBodyState();
 		this.rowTargets.clear();
 		this.navigableRows = [];
 		this.lastPreviewTarget = null;
@@ -347,11 +437,16 @@ export class ChartBucketModal extends Modal {
 			modal: this,
 			containerEl: paneHost,
 			openEntry: (target) => {
+				const current = this.pane?.currentTarget();
+				const hitLine =
+					current && current.path === target.path
+						? (this.pane?.resolveCurrentHitLine() ?? null)
+						: null;
 				this.close();
 				const isTask = target.kind === "task";
 				this.options.openTask(
 					target.path,
-					isTask ? target.line : undefined,
+					hitLine ?? (isTask ? target.line : undefined),
 					!isTask,
 				);
 			},
@@ -366,6 +461,7 @@ export class ChartBucketModal extends Modal {
 			},
 			onCollapse: () => this.handlePreviewCollapse(),
 		});
+		this.pane.setSearchQuery(this.query);
 
 		const chips = listCol.createDiv({ cls: "ioto-chart-bucket-chips" });
 		for (const entry of payload.series) {
@@ -454,6 +550,13 @@ export class ChartBucketModal extends Modal {
 		});
 		input.addEventListener("keydown", (event) => {
 			if (event.isComposing) return;
+			if (event.key === "Enter") {
+				if (!this.pane?.isActive()) return;
+				event.preventDefault();
+				event.stopPropagation();
+				this.pane.stepHit(event.shiftKey ? -1 : 1);
+				return;
+			}
 			if (
 				event.key === "ArrowDown" &&
 				!event.shiftKey &&
@@ -498,6 +601,7 @@ export class ChartBucketModal extends Modal {
 			this.searchInput.value = raw;
 		}
 		this.updateSearchChrome();
+		this.pane?.setSearchQuery(this.query);
 		this.renderList();
 	}
 
@@ -519,8 +623,11 @@ export class ChartBucketModal extends Modal {
 		host.empty();
 		const base = this.filterByMarker();
 		const query = normalizeQuery(this.query);
+		if (query) this.ensureBodiesLoaded();
 		const matched = query
-			? base.filter((ref) => matchBucketRef(ref, query))
+			? base.filter((ref) =>
+					matchBucketRef(ref, query, this.bodies.get(ref.path)),
+				)
 			: base;
 		this.matchedRefs = matched;
 		this.syncFilteredNotice();
@@ -531,9 +638,13 @@ export class ChartBucketModal extends Modal {
 				text: t("CHART_BUCKET_EMPTY"),
 			});
 		} else if (matched.length === 0) {
+			const loading =
+				query.length > 0 && this.hasPendingBaseBody(base);
 			host.createDiv({
 				cls: "ioto-chart-bucket-empty",
-				text: t("CHART_BUCKET_NO_MATCH", [this.query.trim()]),
+				text: loading
+					? t("CHART_BUCKET_SEARCH_LOADING")
+					: t("CHART_BUCKET_NO_MATCH", [this.query.trim()]),
 			});
 		} else if (this.options.payload.bucket === "month") {
 			this.renderGrouped(host, matched);

@@ -788,6 +788,7 @@ export default {
 	CHART_BUCKET_SEARCH_PLACEHOLDER: "Search tasks, notes or files…",
 	CHART_BUCKET_SEARCH_CLEAR: "Clear search",
 	CHART_BUCKET_NO_MATCH: "No matches for “{0}”",
+	CHART_BUCKET_SEARCH_LOADING: "Searching note contents…",
 	CHART_BUCKET_COUNT: "Showing {0} of {1}",
 	CHART_BUCKET_CANCELLED_HINT:
 		"“Open” excludes cancelled tasks (`[-]`): cancelled means the task is no longer needed.",
@@ -1230,6 +1231,10 @@ export default {
 	NOTE_PREVIEW_OPEN_FILE: "Open file",
 	NOTE_PREVIEW_LOADING: "Loading…",
 	NOTE_PREVIEW_MISSING: "Note unavailable or deleted",
+	NOTE_PREVIEW_MATCH_PREV: "Previous match",
+	NOTE_PREVIEW_MATCH_NEXT: "Next match",
+	NOTE_PREVIEW_MATCH_COUNT: "{0}/{1}",
+	NOTE_PREVIEW_MATCH_COUNT_LABEL: "Match {0} of {1}",
 	SETTING_STYLE_COLOR_PLACEHOLDER: "#rrggbb or var(--name)",
 	SETTING_STYLE_COLOR_PRESET: "Theme color presets",
 	SETTING_STYLE_COLOR_PRESET_PLACEHOLDER: "Choose a theme color",
