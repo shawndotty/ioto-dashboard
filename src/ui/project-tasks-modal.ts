@@ -50,7 +50,7 @@ export interface ProjectTasksModalOptions {
 	resolvePreviewLink(
 		linktext: string,
 		sourcePath: string,
-	): { path: string } | null;
+	): { path: string; subpath?: string } | null;
 	openExternalLink(href: string): void;
 }
 
@@ -178,6 +178,10 @@ export class ProjectTasksModal extends Modal {
 		const footer = contentEl.createDiv({ cls: "ioto-modal-footer" });
 		const scope = footer.createDiv({ cls: "ioto-project-tasks-scope" });
 		scope.createDiv({ text: t("PROJECT_TASKS_SCOPE_HINT") });
+		scope.createDiv({
+			cls: "ioto-list-action-hint",
+			text: t("NOTE_PREVIEW_HINT_NOTE_LINK"),
+		});
 		if (pendingTotal > pending.length) {
 			scope.createDiv({
 				text: t("PROJECT_TASKS_TRUNCATED", [

@@ -1222,6 +1222,11 @@ export default {
 
 	// Note preview pane (aggregation modals)
 	NOTE_PREVIEW_BACK: "Back",
+	NOTE_PREVIEW_CLOSE: "Close preview",
+	NOTE_PREVIEW_HINT_PREVIEW_OPEN: "Click to preview · ⌘/Ctrl-click to open",
+	NOTE_PREVIEW_HINT_NOTE_LINK:
+		"Click to preview · ⌘/Ctrl-click to open in new tab",
+	NOTE_PREVIEW_FILTERED_OUT: "Current item is not in the filtered results",
 	NOTE_PREVIEW_OPEN_NOTE: "Open note",
 	NOTE_PREVIEW_OPEN_FILE: "Open file",
 	NOTE_PREVIEW_LOADING: "Loading…",

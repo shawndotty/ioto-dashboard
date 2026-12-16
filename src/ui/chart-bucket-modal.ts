@@ -29,7 +29,7 @@ export interface ChartBucketModalOptions {
 	resolvePreviewLink(
 		linktext: string,
 		sourcePath: string,
-	): { path: string } | null;
+	): { path: string; subpath?: string } | null;
 	openExternalLink(href: string): void;
 }
 
@@ -69,6 +69,7 @@ export class ChartBucketModal extends Modal {
 	}> = [];
 	private pane: NotePreviewPane | null = null;
 	private readonly rowTargets = new Map<HTMLElement, PreviewTarget>();
+	private matchedRefs: TimelineSourceRef[] = [];
 
 	constructor(
 		app: App,
@@ -148,6 +149,20 @@ export class ChartBucketModal extends Modal {
 		}
 	}
 
+	private syncFilteredNotice(): void {
+		const pane = this.pane;
+		if (!pane) return;
+		const current = pane.currentTarget();
+		if (!current) {
+			pane.setNotice(null);
+			return;
+		}
+		const present = this.matchedRefs.some((ref) =>
+			samePreviewTarget(current, bucketRefToTarget(ref)),
+		);
+		pane.setNotice(present ? null : t("NOTE_PREVIEW_FILTERED_OUT"));
+	}
+
 	private filterByMarker(): TimelineSourceRef[] {
 		const refs = this.options.payload.refs;
 		if (this.options.payload.object !== "task" || this.filter === "all") {
@@ -170,6 +185,7 @@ export class ChartBucketModal extends Modal {
 		this.clearButton = null;
 		this.countEl = null;
 		this.filterButtons = [];
+		this.matchedRefs = [];
 		const { payload } = this.options;
 
 		const split = content.createDiv({ cls: "ioto-split-body" });
@@ -194,7 +210,10 @@ export class ChartBucketModal extends Modal {
 				this.options.resolvePreviewLink(linktext, sourcePath),
 			openExternalLink: (href) =>
 				this.options.openExternalLink(href),
-			onChange: () => this.syncActiveRows(),
+			onChange: () => {
+				this.syncActiveRows();
+				this.syncFilteredNotice();
+			},
 		});
 
 		const chips = listCol.createDiv({ cls: "ioto-chart-bucket-chips" });
@@ -258,6 +277,10 @@ export class ChartBucketModal extends Modal {
 				]),
 			});
 		}
+		listCol.createDiv({
+			cls: "ioto-list-action-hint",
+			text: t("NOTE_PREVIEW_HINT_PREVIEW_OPEN"),
+		});
 	}
 
 	private renderSearch(host: HTMLElement): void {
@@ -336,6 +359,8 @@ export class ChartBucketModal extends Modal {
 		const matched = query
 			? base.filter((ref) => matchBucketRef(ref, query))
 			: base;
+		this.matchedRefs = matched;
+		this.syncFilteredNotice();
 
 		if (base.length === 0) {
 			host.createDiv({
@@ -376,7 +401,11 @@ export class ChartBucketModal extends Modal {
 		for (const entry of entries) {
 			const button = filters.createEl("button", {
 				text: entry.label,
-				attr: { type: "button" },
+				attr: {
+					type: "button",
+					"aria-pressed":
+						entry.value === this.filter ? "true" : "false",
+				},
 			});
 			if (entry.value === "open" && cancelledHint) {
 				button.setAttr("title", cancelledHint);
@@ -386,10 +415,9 @@ export class ChartBucketModal extends Modal {
 			button.addEventListener("click", () => {
 				this.filter = entry.value;
 				for (const item of this.filterButtons) {
-					item.button.toggleClass(
-						"is-active",
-						item.value === this.filter,
-					);
+					const active = item.value === this.filter;
+					item.button.toggleClass("is-active", active);
+					item.button.setAttr("aria-pressed", active ? "true" : "false");
 				}
 				this.renderList();
 			});

@@ -7,12 +7,16 @@ const {
 	bucketRefToTarget,
 	clickActionFor,
 	folderRowAction,
+	frontmatterLineCount,
 	isMarkdownPath,
+	normalizeMatchText,
 	parsePreviewLink,
+	parseSubpath,
 	popTarget,
 	pushTarget,
 	samePreviewTarget,
 	stripFrontmatter,
+	taskTextFromSourceLine,
 } = await load('../../src/ui/preview-target.ts');
 
 test('isMarkdownPath only accepts markdown extensions', () => {
@@ -103,6 +107,85 @@ test('samePreviewTarget compares path, kind and line', () => {
 		samePreviewTarget({ path: 'A.md', line: 1 }, { path: 'A.md', line: 2 }),
 		false,
 	);
+	// Subpath changes within the same file keep the list row highlighted.
+	assert.equal(
+		samePreviewTarget(
+			{ path: 'A.md', kind: 'note', subpath: '#One' },
+			{ path: 'A.md', kind: 'note', subpath: '#Two' },
+		),
+		true,
+	);
+});
+
+test('parseSubpath resolves headings and blocks', () => {
+	assert.deepEqual(parseSubpath('#标题'), { type: 'heading', value: '标题' });
+	assert.deepEqual(parseSubpath('#%E6%A0%87%E9%A2%98'), {
+		type: 'heading',
+		value: '标题',
+	});
+	assert.deepEqual(parseSubpath('#^block-id'), {
+		type: 'block',
+		value: 'block-id',
+	});
+	assert.deepEqual(parseSubpath('#heading one'), {
+		type: 'heading',
+		value: 'heading one',
+	});
+	assert.equal(parseSubpath(undefined), null);
+	assert.equal(parseSubpath(''), null);
+	assert.equal(parseSubpath('#'), null);
+	assert.deepEqual(parseSubpath('#%E0%A4%A'), {
+		type: 'heading',
+		value: '%E0%A4%A',
+	});
+	assert.equal(parseSubpath('#^'), null);
+});
+
+test('pushTarget dedupes by path, line and subpath', () => {
+	const base = [{ path: 'A.md', subpath: '#One' }];
+	const differentSubpath = pushTarget(base, { path: 'A.md', subpath: '#Two' });
+	assert.deepEqual(differentSubpath, [
+		{ path: 'A.md', subpath: '#One' },
+		{ path: 'A.md', subpath: '#Two' },
+	]);
+	const duplicate = pushTarget(differentSubpath, {
+		path: 'A.md',
+		subpath: '#Two',
+	});
+	assert.deepEqual(duplicate, differentSubpath);
+	const withoutSubpath = pushTarget(base, { path: 'A.md' });
+	assert.deepEqual(withoutSubpath, [
+		{ path: 'A.md', subpath: '#One' },
+		{ path: 'A.md' },
+	]);
+	assert.deepEqual(popTarget(withoutSubpath), [
+		{ path: 'A.md', subpath: '#One' },
+	]);
+});
+
+test('frontmatterLineCount counts only a leading YAML block', () => {
+	assert.equal(frontmatterLineCount('---\na: 1\nb: 2\n---\n# Title'), 4);
+	assert.equal(frontmatterLineCount('---\na: 1\n---'), 3);
+	assert.equal(frontmatterLineCount('---\r\na: 1\r\n---\r\nBody'), 3);
+	assert.equal(frontmatterLineCount('# No frontmatter\nBody'), 0);
+	assert.equal(frontmatterLineCount('Intro\n---\na: 1\n---'), 0);
+});
+
+test('taskTextFromSourceLine extracts the task text at a 0-based line', () => {
+	const raw =
+		'---\nProject: X\n---\n# 任务\n- [ ] Do the thing\n  * [x] Nested item %%hidden%%\n1. [>] Forwarded <!-- note -->\n\nPlain paragraph';
+	assert.equal(taskTextFromSourceLine(raw, 4), 'Do the thing');
+	assert.equal(taskTextFromSourceLine(raw, 5), 'Nested item');
+	assert.equal(taskTextFromSourceLine(raw, 6), 'Forwarded');
+	assert.equal(taskTextFromSourceLine(raw, 3), null);
+	assert.equal(taskTextFromSourceLine(raw, 8), null);
+	assert.equal(taskTextFromSourceLine(raw, 99), null);
+	assert.equal(taskTextFromSourceLine(raw, -1), null);
+	assert.equal(taskTextFromSourceLine(raw, 1.5), null);
+});
+
+test('normalizeMatchText collapses whitespace and case', () => {
+	assert.equal(normalizeMatchText('  Do   THE\nThing '), 'do the thing');
 });
 
 test('bucketRefToTarget keeps task line and drops it for notes/files', () => {

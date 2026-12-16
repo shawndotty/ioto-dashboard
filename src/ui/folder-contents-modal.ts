@@ -23,7 +23,7 @@ export interface FolderContentsModalOptions {
 	resolvePreviewLink(
 		linktext: string,
 		sourcePath: string,
-	): { path: string } | null;
+	): { path: string; subpath?: string } | null;
 	openExternalLink(href: string): void;
 }
 
@@ -236,6 +236,10 @@ export class FolderContentsModal extends Modal {
 				]),
 			});
 		}
+		content.createDiv({
+			cls: "ioto-list-action-hint",
+			text: t("NOTE_PREVIEW_HINT_PREVIEW_OPEN"),
+		});
 	}
 
 	private crumbs(

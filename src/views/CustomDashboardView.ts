@@ -5362,17 +5362,20 @@ export class CustomDashboardView extends ItemView {
 	private resolvePreviewLink(
 		linktext: string,
 		sourcePath: string,
-	): { path: string } | null {
+	): { path: string; subpath?: string } | null {
 		const raw = linktext.trim();
 		if (!raw) return null;
 		const parsed = parsePreviewLink(raw);
 		if (!parsed) return null;
-		if (!parsed.path) return sourcePath ? { path: sourcePath } : null;
+		const subpath = parsed.subpath || undefined;
+		if (!parsed.path) {
+			return sourcePath ? { path: sourcePath, subpath } : null;
+		}
 		const file = this.app.metadataCache.getFirstLinkpathDest(
 			parsed.path,
 			sourcePath,
 		);
-		return file instanceof TFile ? { path: file.path } : null;
+		return file instanceof TFile ? { path: file.path, subpath } : null;
 	}
 
 	private openExternalLink(href: string): void {

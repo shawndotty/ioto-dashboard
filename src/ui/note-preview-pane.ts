@@ -8,10 +8,15 @@ import {
 } from "obsidian";
 import { t } from "../lang/helpers";
 import {
+	clickActionFor,
 	isMarkdownPath,
+	normalizeMatchText,
+	parseSubpath,
 	popTarget,
 	pushTarget,
 	stripFrontmatter,
+	taskTextFromSourceLine,
+	type PreviewSubpath,
 	type PreviewTarget,
 } from "./preview-target";
 
@@ -20,7 +25,10 @@ export interface NotePreviewPaneOptions {
 	modal: Modal;
 	containerEl: HTMLElement;
 	openEntry(target: PreviewTarget): void;
-	resolveLink(linktext: string, sourcePath: string): { path: string } | null;
+	resolveLink(
+		linktext: string,
+		sourcePath: string,
+	): { path: string; subpath?: string } | null;
 	openExternalLink(href: string): void;
 	onChange?: (target: PreviewTarget | null) => void;
 }
@@ -51,12 +59,9 @@ interface EmbedRegistryHost {
 	};
 }
 
-const BODY_STATE_CLASSES = [
-	"ioto-note-preview-markdown",
-	"markdown-rendered",
-	"is-embed-preview",
-	"is-pdf-embed",
-];
+const BODY_STATE_CLASSES = ["is-embed-preview", "is-pdf-embed"];
+
+const HIGHLIGHT_DURATION_MS = 1600;
 
 function targetLabel(target: PreviewTarget): string {
 	if (target.label && target.label.trim()) return target.label;
@@ -70,10 +75,18 @@ export class NotePreviewPane {
 	private component: Component | null = null;
 	private readonly bodyCache = new Map<string, string>();
 	private readonly rootEl: HTMLElement;
+	private readonly backEl: HTMLButtonElement;
 	private readonly titleEl: HTMLElement;
 	private readonly pathEl: HTMLElement;
+	private readonly noticeEl: HTMLElement;
 	private readonly openEl: HTMLButtonElement;
 	private readonly bodyEl: HTMLElement;
+	private surfaceEl: HTMLElement | null = null;
+	private renderedPath: string | null = null;
+	private renderedRaw: string | null = null;
+	private highlightEl: HTMLElement | null = null;
+	private highlightClass: string | null = null;
+	private highlightTimer: number | null = null;
 	private readonly clickDelegate: (event: MouseEvent) => void;
 
 	constructor(private readonly options: NotePreviewPaneOptions) {
@@ -83,18 +96,14 @@ export class NotePreviewPane {
 		const header = this.rootEl.createDiv({
 			cls: "ioto-note-preview-header",
 		});
-		const back = header.createEl("button", {
+		this.backEl = header.createEl("button", {
 			cls: "clickable-icon ioto-note-preview-back",
-			attr: {
-				type: "button",
-				"aria-label": t("NOTE_PREVIEW_BACK"),
-				title: t("NOTE_PREVIEW_BACK"),
-			},
+			attr: { type: "button" },
 		});
-		setIcon(back, "arrow-left");
-		back.addEventListener("click", () => {
+		this.backEl.addEventListener("click", () => {
 			this.back();
 		});
+		this.updateBackButton();
 
 		const meta = header.createDiv({ cls: "ioto-note-preview-meta" });
 		this.titleEl = meta.createDiv({ cls: "ioto-note-preview-title" });
@@ -110,6 +119,11 @@ export class NotePreviewPane {
 			this.options.openEntry(target);
 		});
 
+		this.noticeEl = this.rootEl.createDiv({
+			cls: "ioto-note-preview-notice",
+		});
+		this.noticeEl.toggle(false);
+
 		this.bodyEl = this.rootEl.createDiv({
 			cls: "ioto-note-preview-body",
 		});
@@ -124,6 +138,7 @@ export class NotePreviewPane {
 		if (!target.path) return;
 		this.stack = [target];
 		this.options.modal.modalEl.addClass("is-split");
+		this.updateBackButton();
 		this.render();
 		this.notifyChange();
 	}
@@ -134,12 +149,14 @@ export class NotePreviewPane {
 		if (
 			top &&
 			top.path === target.path &&
-			(top.line ?? null) === (target.line ?? null)
+			(top.line ?? null) === (target.line ?? null) &&
+			(top.subpath ?? null) === (target.subpath ?? null)
 		) {
 			return;
 		}
 		this.stack = pushTarget(this.stack, target);
 		this.options.modal.modalEl.addClass("is-split");
+		this.updateBackButton();
 		this.render();
 		this.notifyChange();
 	}
@@ -147,6 +164,7 @@ export class NotePreviewPane {
 	back(): boolean {
 		if (this.stack.length > 1) {
 			this.stack = popTarget(this.stack);
+			this.updateBackButton();
 			this.render();
 			this.notifyChange();
 			return true;
@@ -165,15 +183,26 @@ export class NotePreviewPane {
 		this.stack = [];
 		this.previewToken += 1;
 		this.disposeComponent();
+		this.clearHighlight();
+		this.resetRenderedState();
 		this.bodyEl.empty();
+		this.bodyEl.scrollTop = 0;
 		this.resetBodyClasses();
+		this.setNotice(null);
 		this.titleEl.setText("");
 		this.pathEl.setText("");
 		this.openEl.setText("");
 		this.openEl.disabled = false;
+		this.updateBackButton();
 		this.options.modal.modalEl.removeClass("is-split");
 		if (wasActive) this.notifyChange();
 		return wasActive;
+	}
+
+	setNotice(text: string | null): void {
+		const value = (text ?? "").trim();
+		this.noticeEl.setText(value);
+		this.noticeEl.toggle(value.length > 0);
 	}
 
 	isActive(): boolean {
@@ -192,7 +221,10 @@ export class NotePreviewPane {
 		this.stack = [];
 		this.previewToken += 1;
 		this.disposeComponent();
+		this.clearHighlight();
+		this.resetRenderedState();
 		this.bodyCache.clear();
+		this.updateBackButton();
 		this.options.modal.modalEl.removeClass("is-split");
 		this.options.containerEl.empty();
 	}
@@ -211,25 +243,54 @@ export class NotePreviewPane {
 		this.bodyEl.removeClass(...BODY_STATE_CLASSES);
 	}
 
+	private resetRenderedState(): void {
+		this.surfaceEl = null;
+		this.renderedPath = null;
+		this.renderedRaw = null;
+	}
+
+	private updateBackButton(): void {
+		const canGoBack = this.stack.length > 1;
+		const label = t(canGoBack ? "NOTE_PREVIEW_BACK" : "NOTE_PREVIEW_CLOSE");
+		setIcon(this.backEl, canGoBack ? "arrow-left" : "x");
+		this.backEl.setAttribute("aria-label", label);
+		this.backEl.setAttribute("title", label);
+	}
+
+	private updateHeader(target: PreviewTarget): void {
+		this.titleEl.setText(targetLabel(target));
+		this.pathEl.setText(target.path);
+		this.pathEl.toggle(target.path.length > 0);
+	}
+
 	private render(): void {
 		const target = this.currentTarget();
 		if (!target) return;
+		const markdown = isMarkdownPath(target.path);
+		if (
+			markdown &&
+			this.renderedPath === target.path &&
+			this.surfaceEl?.isConnected
+		) {
+			this.updateHeader(target);
+			this.applyTargetPosition(target);
+			return;
+		}
 		const token = (this.previewToken += 1);
 		this.disposeComponent();
+		this.clearHighlight();
+		this.resetRenderedState();
 		const component = new Component();
 		component.load();
 		this.component = component;
 
-		this.titleEl.setText(targetLabel(target));
-		this.pathEl.setText(target.path);
-		this.pathEl.toggle(target.path.length > 0);
+		this.updateHeader(target);
 
 		this.bodyEl.empty();
 		this.bodyEl.scrollTop = 0;
 		this.resetBodyClasses();
 
 		const file = this.options.app.vault.getAbstractFileByPath(target.path);
-		const markdown = isMarkdownPath(target.path);
 		this.openEl.setText(
 			t(markdown ? "NOTE_PREVIEW_OPEN_NOTE" : "NOTE_PREVIEW_OPEN_FILE"),
 		);
@@ -244,10 +305,6 @@ export class NotePreviewPane {
 
 		this.openEl.disabled = false;
 		if (markdown) {
-			this.bodyEl.addClass(
-				"ioto-note-preview-markdown",
-				"markdown-rendered",
-			);
 			this.renderMarkdown(file, component, token);
 			return;
 		}
@@ -295,13 +352,34 @@ export class NotePreviewPane {
 		if (token !== this.previewToken || !this.bodyEl.isConnected) return;
 		this.bodyEl.empty();
 		this.bodyEl.scrollTop = 0;
+		this.renderedRaw = raw;
+		const surface = this.bodyEl.createDiv({
+			cls: "ioto-note-preview-surface ioto-note-preview-markdown markdown-rendered",
+		});
+		this.surfaceEl = surface;
 		void MarkdownRenderer.render(
 			this.options.app,
 			stripFrontmatter(raw),
-			this.bodyEl,
+			surface,
 			sourcePath,
 			component,
-		);
+		)
+			.then(() => {
+				if (token !== this.previewToken || !this.bodyEl.isConnected) {
+					return;
+				}
+				this.renderedPath = sourcePath;
+				const target = this.currentTarget();
+				if (!target || target.path !== sourcePath) return;
+				this.applyTargetPosition(target);
+			})
+			.catch((error: unknown) => {
+				console.error(
+					"[IOTO Dashboard] preview markdown render failed",
+					sourcePath,
+					error,
+				);
+			});
 	}
 
 	private renderEmbed(file: TFile, component: Component): void {
@@ -357,6 +435,132 @@ export class NotePreviewPane {
 		}
 	}
 
+	private applyTargetPosition(target: PreviewTarget): void {
+		this.clearHighlight();
+		const surface = this.surfaceEl;
+		if (!surface) return;
+		const subpath = parseSubpath(target.subpath);
+		if (subpath) {
+			const hit = this.findAnchor(surface, subpath);
+			if (hit) this.flashHit(hit, "ioto-note-preview-anchor-hit", "start");
+			return;
+		}
+		if (
+			target.kind === "task" &&
+			target.line !== undefined &&
+			this.renderedRaw !== null
+		) {
+			const text = taskTextFromSourceLine(this.renderedRaw, target.line);
+			if (text) this.locateTaskLine(surface, text);
+			return;
+		}
+		this.bodyEl.scrollTop = 0;
+	}
+
+	private findAnchor(
+		surface: HTMLElement,
+		subpath: PreviewSubpath,
+	): HTMLElement | null {
+		if (subpath.type === "block") {
+			const wanted = subpath.value;
+			for (const el of Array.from(
+				surface.querySelectorAll<HTMLElement>("[id], [data-block-id]"),
+			)) {
+				if (
+					el.id === wanted ||
+					el.getAttribute("data-block-id") === wanted
+				) {
+					return el;
+				}
+			}
+			return null;
+		}
+		const wanted = normalizeMatchText(subpath.value);
+		const headings = Array.from(
+			surface.querySelectorAll<HTMLElement>("h1,h2,h3,h4,h5,h6"),
+		);
+		for (const heading of headings) {
+			const data = heading.getAttribute("data-heading");
+			if (data !== null && normalizeMatchText(data) === wanted) {
+				return heading;
+			}
+		}
+		for (const heading of headings) {
+			if (normalizeMatchText(heading.textContent ?? "") === wanted) {
+				return heading;
+			}
+		}
+		return null;
+	}
+
+	private locateTaskLine(surface: HTMLElement, text: string): void {
+		const wanted = normalizeMatchText(text);
+		if (!wanted) return;
+		let hit: HTMLElement | null = null;
+		let hitLength = Number.POSITIVE_INFINITY;
+		for (const selector of ["li, p, div", "*"]) {
+			for (const el of Array.from(
+				surface.querySelectorAll<HTMLElement>(selector),
+			)) {
+				if (
+					el.closest(
+						".ioto-note-preview-empty, .ioto-note-preview-loading",
+					)
+				) {
+					continue;
+				}
+				const normalized = normalizeMatchText(el.textContent ?? "");
+				if (!normalized.includes(wanted)) continue;
+				if (normalized.length < hitLength) {
+					hit = el;
+					hitLength = normalized.length;
+				}
+			}
+			if (hit) break;
+		}
+		if (hit) this.flashHit(hit, "ioto-note-preview-line-hit", "center");
+	}
+
+	private flashHit(
+		el: HTMLElement,
+		cls: string,
+		block: ScrollLogicalPosition,
+	): void {
+		this.clearHighlight();
+		const reduce =
+			typeof window.matchMedia === "function" &&
+			window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+		el.scrollIntoView({
+			block,
+			behavior: reduce ? "auto" : "smooth",
+		});
+		el.addClass(cls);
+		this.highlightEl = el;
+		this.highlightClass = cls;
+		this.highlightTimer = window.setTimeout(() => {
+			this.highlightTimer = null;
+			if (this.highlightEl === el) {
+				el.removeClass(cls);
+				this.highlightEl = null;
+				this.highlightClass = null;
+			}
+		}, HIGHLIGHT_DURATION_MS);
+	}
+
+	private clearHighlight(): void {
+		if (this.highlightTimer !== null) {
+			window.clearTimeout(this.highlightTimer);
+			this.highlightTimer = null;
+		}
+		if (this.highlightEl) {
+			if (this.highlightClass) {
+				this.highlightEl.removeClass(this.highlightClass);
+			}
+			this.highlightEl = null;
+			this.highlightClass = null;
+		}
+	}
+
 	private handleLinkClick(event: MouseEvent): void {
 		const target = event.target instanceof HTMLElement ? event.target : null;
 		const internal = target?.closest<HTMLAnchorElement>("a.internal-link");
@@ -372,11 +576,17 @@ export class NotePreviewPane {
 			const sourcePath = this.currentTarget()?.path ?? "";
 			const resolved = this.options.resolveLink(linktext, sourcePath);
 			if (!resolved) return;
-			this.push({
+			const next: PreviewTarget = {
 				path: resolved.path,
+				subpath: resolved.subpath,
 				label: internal.textContent?.trim() || undefined,
 				kind: isMarkdownPath(resolved.path) ? "note" : "file",
-			});
+			};
+			if (clickActionFor(event) === "open") {
+				this.options.openEntry(next);
+				return;
+			}
+			this.push(next);
 			return;
 		}
 		const external = target?.closest<HTMLAnchorElement>("a.external-link");
