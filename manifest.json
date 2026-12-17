@@ -1,7 +1,7 @@
 {
 	"id": "ioto-dashboard",
 	"name": "IOTO Dashboard",
-	"version": "2.9.2",
+	"version": "2.9.3",
 	"minAppVersion": "1.7.2",
 	"description": "Dashboard for IOTO Framework",
 	"author": "Johnny Learns",
